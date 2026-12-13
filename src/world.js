@@ -10,6 +10,7 @@
 
 import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, wallPlan } from './construction.js';
 import { buildGrainBoat } from './grain-boat.js';
+import { animalSkinning, poseAnimal, contacts } from './animals.js';
 import { buildStreet, companions } from './street.js';
 import { daylight, sunSlope, drawSky, buildHorizon } from './daylight.js';
 import { festival, react, windShader, riverShader } from './festival.js';
@@ -53,6 +54,7 @@ uniform vec2 uViewport;     // half the canvas, px
 uniform float uLineW;
 out vec3 vPos; out vec2 vUV; out vec3 vNrm; out float vPaintDepth;
 ${skinning}
+${animalSkinning}
 ${windShader}
 void main() {
   vec3 local = aPos, normal=aNrm;
@@ -86,6 +88,9 @@ void main() {
     } else if (uMode == 17) {
       float extent = smoothstep(170.,750.,local.y);
       local.xz += extent * vec2(14.,6.) * breeze(local.xz)*(1.+.37*sin(local.y*.028-uWind*2.8));
+    } else if (uMode==16 && joint>=8. && joint<=13.) {
+      local=animalPose(local,joint,side);
+      if (aSurface.z>5.5) vPigment*=mix(vec3(.73,.69,.66),vec3(1.13,1.10,1.05),uPose.w);
     } else if (joint == 4. || joint == 3.) {
       vec2 pivot = joint == 4. ? vec2(0.,41.) : vec2(1.+side*12.,74.);
       float a = joint == 4. ? -uPose.y : (side > 0. ? uPose.z : uPose.w);
@@ -694,7 +699,7 @@ function createGL(canvas) {
     if (!gl.getProgramParameter(pass, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pass));
     const loc = name => gl.getUniformLocation(pass,name);
     const poseShadow=poseUniforms(gl,pass);
-    const foot=loc('uFooting');
+    const foot=loc('uFooting'), hoof=loc('uHoof[0]');
     const model = loc('uModel'), pose = loc('uPose');
     gl.useProgram(pass);
     const lightVP = loc('uVP');
@@ -731,6 +736,7 @@ function createGL(canvas) {
         gl.uniform3fv(foot,a.footing || [0,0,0]);
         gl.uniformMatrix4fv(model,false,a.matrix);
         gl.uniform4fv(pose,a.pose);
+        if(a.step) gl.uniform2fv(hoof,a.step);
         gl.bindVertexArray(a.shadow.vao);
         gl.drawElements(gl.TRIANGLES,a.shadow.n,gl.UNSIGNED_INT,0);
       }
@@ -1234,13 +1240,20 @@ function treeQuads(view, t, e) {
       if (key==='barge'||key==='grain') pos=[pos[0],pos[1]+bob,pos[2]];
       const actor = world.street.actor(key,pos,scale,yaw,gait,walked,alpha);
       actor.passing=loop && !REDUCED ? Math.cos(Math.PI*walked/(22*scale)) : 0;
+      if(actor.mount) {
+        if(portraitItem?.key===T.id) actor.alpha=1;
+        const shade=T.id==='black-donkey'?0:((i*7+3)%11+2)/13;
+        poseAnimal(actor,walked/scale,loop && !REDUCED,shade);
+      }
       actor.source=T.id;
       if(actor.pedestrian || key==='seated') actor.npc=T.id;
       out.push(actor);
       if (SCENE==='gate' && T.id==='cart') {
         // Shafts, harness and draught animal follow one path at the same speed.
         const ox=[pos[0]+150*scale*Math.cos(yaw),pos[1],pos[2]+150*scale*Math.sin(yaw)];
-        out.push(world.street.actor('ox',ox,scale,yaw,gait,walked,alpha));
+        const draught=world.street.actor('ox',ox,scale,yaw,gait,walked,alpha);
+        poseAnimal(draught,walked/scale,loop && !REDUCED,.41);
+        out.push(draught);
       }
       if (companions[T.id]) {
         for (const dx of companions[T.id]) out.push({...world.street.actor((i+Math.abs(dx))%7,
@@ -1709,9 +1722,10 @@ function drawStanding(F, view, mirrored = false) {
         (a.source||a.npc)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
       G.setRig(a);
       gl.uniform4fv(G.U.uPose,a.pose);
+      if(a.step) gl.uniform2fv(G.U['uHoof[0]'],a.step);
       if (a.footing) gl.uniform3fv(G.U.uFooting,a.footing);
       const distance2=dist2(view.eye,a.center)/(a.scale*a.scale);
-      const mesh=a.speaking && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
+      const mesh=(a.speaking || (a.mount && portraitItem?.key===a.source)) && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
       G.draw(mesh,{mode:16,model:a.matrix,alpha:a.alpha});
       if(world.festival && (a.cup || (a===F.pq.actor && chat.carrying))) {
         // Follow the articulated wrist or the swinging pannier. Keep the
@@ -2399,6 +2413,9 @@ function render(dt, t, draw=true, storyTime=t) {
   G.batch(world.boxShades, { mode: 12, alpha: e });
   const round = [...world.discShades, ...boats.map(b => ({ corners: b.Bo.shade.corners.map(p => xf(b.model, p)).map(p => [p[0], .5, p[2]]) })),
     ...standing.filter(q => q.sw).map(q => footShade(q.pos, q.sw*(q.alpha ?? 1), view, q.angle))];
+  for(const a of standing) if(a.step && a.alpha>.05) {
+    for(const foot of contacts(a)) round.push(footShade(foot.pos,foot.width*a.alpha,view,a.angle));
+  }
   G.batch(round, { mode: 5, alpha: e });
   G.quad(pq.shadow, { mode: 5, alpha: e*(1-.67*motion.air) });
   gl.depthMask(true);
@@ -2632,7 +2649,8 @@ async function start() {
   bindNotes();
   addEventListener('resize',()=>{resize();setupMap()});
   bindInput();
-  if (params.has('boat') && world.boat?.frame) { inspectBoat(true); cam.p = 1; }
+  if (params.get('compare') && compare) { cam.p=cam.pTarget=1; cam.snap=true; }
+  else if (params.has('boat') && world.boat?.frame) { inspectBoat(true); cam.p = 1; }
   else if (params.has('meet') && world.street) {
     cam.p=cam.pTarget=1; cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
     cam.yaw=SCENE==='bridge'?rad(34):HOME.yaw; cam.pitch=rad(16); cam.snap=true;
@@ -2688,7 +2706,8 @@ async function start() {
   });
   requestAnimationFrame(now => {
     last=t0=now; document.body.classList.add('ready'); frame(now);
-    if(trip && params.has('story')) trip.quest.open();
+    if(compare && params.get('compare')) compare.open(params.get('compare'));
+    else if(trip && params.has('story')) trip.quest.open();
     else if(trip && params.has('journey')) $('#journey').click();
   });
 }
@@ -2734,7 +2753,7 @@ async function cross(id,side) {
     flatLabel();
     const url=new URL(location.href);
     url.searchParams.set('scene',id);
-    for(const key of ['meet','portrait','boat','flat','porter','journey','story']) url.searchParams.delete(key);
+    for(const key of ['meet','portrait','boat','flat','porter','journey','story','compare']) url.searchParams.delete(key);
     history.replaceState(null,'',url);
     sound.district();
   } catch(error) {
@@ -2858,7 +2877,7 @@ function photograph(item,target,zoom) {
   const close=item.group==='People and street life';
   portraitItem=item;
   Object.assign(cam,{focus:item.center,p:1,pTarget:1,snap:true,eff:undefined,
-    yaw:close && actor ? actor.angle+Math.PI/2+.24 : item.key==='boat'?.15:HOME.yaw,
+    yaw:actor?.mount ? actor.angle+.30 : close && actor ? actor.angle+Math.PI/2+.24 : item.key==='boat'?.15:HOME.yaw,
     pitch:close?.14:.43,dist:item.size*h/(crop*2*Math.tan(fov/2)*zoom)});
   try {
     render(0,lastClock);

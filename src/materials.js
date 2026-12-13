@@ -38,6 +38,21 @@ void surfaceLight(inout vec3 N,inout vec3 pigment,out float rough,out float f0) 
   vec4 map;
   float bump=1., contrast=1.;
   bool person=(uMode==16 || uMode==18) && vPaintDepth<0.;
+  if (person && vSurface.z>5.5) {
+    // Fine directional hair over a broader mottled undercoat. Rest-space
+    // sampling keeps the pattern attached to a moving shoulder or fetlock.
+    vec2 p=vec2(vRest.x+.47*vRest.z,vRest.y+.63*vRest.z);
+    bool longHair=vSurface.z>6.5;
+    vec2 strand=longHair ? vec2(p.x*4.7,p.y*.52) : vec2(p.x*.53,(p.y-.36*p.x)*4.2);
+    float fleck=noise(strand+noise(p*.31)*2.)-.5;
+    float detail=1.-smoothstep(.55,2.5,length(fwidth(strand)));
+    float patchiness=noise(p*.135)-.5;
+    pigment*=1.+.15*patchiness+detail*fleck*(longHair?.28:.21);
+    N=normalize(N+vec3(.12,.08,-.07)*fleck*detail);
+    rough=longHair?.78:.56;
+    f0=.019;
+    return;
+  }
   if (person && vSurface.z>1.5 && vSurface.z<4.5) {
     // Facial shading is independent of the garment's weave.
     rough=vSurface.z<2.5 ? .55 : vSurface.z<3.5 ? .71 : .32;

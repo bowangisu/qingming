@@ -6,7 +6,7 @@ const sub = (a,b) => add(a,b,-1);
 const mix = (a,b,t) => add(a,sub(b,a),t);
 const cross = ([x,y,z],[a,b,c]) => [y*c-z*b,z*a-x*c,x*b-y*a];
 const unit = a => { const d=Math.hypot(...a)||1; return a.map(v=>v/d); };
-const tint = (c,f) => Math.min(255,Math.round((c>>16)*f))*65536+
+export const tint = (c,f) => Math.min(255,Math.round((c>>16)*f))*65536+
   Math.min(255,Math.round(((c>>8)&255)*f))*256+Math.min(255,Math.round((c&255)*f));
 const ink=0x312a28, hair=0x2b231f, ivory=0xdac59f, straw=0xc09a62, umber=0x62432e;
 export const complexions=[0xbf8258,0xd4a27b,0xbb805e,0xc38d67,0xd4a077,0xae7553,0xd5a780];
@@ -14,7 +14,7 @@ const cloth=[0x78755d,0x536667,0xac855b,0x815447,0xb3a68b,0x6d5553,0x77795e];
 
 // Rows of points around the body or across a patch. Average the tangents
 // through each vertex so folds and facial planes catch a continuous light.
-function surface(m,rows,loop=true) {
+export function surface(m,rows,loop=true) {
   const n=rows[0].length, base=m.vertices.length/8;
   // Surface kinds are 1 cloth, 2 skin, 3 hair, 4 eye, 5 wood.
   // Unwrap the seam on woven surfaces and measure both directions along
@@ -57,8 +57,10 @@ function form(m,at,sections,color,n=12) {
 }
 
 // A variable radius along a limb, a cord, or a lock of hair.
-function sweep(m,points,color,n=8) {
-  const dir=unit(sub(points.at(-1)[0],points[0][0]));
+export function sweep(m,points,color,n=8) {
+  // A closed strap ends where it starts. Use its first tangent in that case.
+  const chord=sub(points.at(-1)[0],points[0][0]);
+  const dir=unit(Math.hypot(...chord)>1e-6?chord:sub(points[1][0],points[0][0]));
   let u=unit(cross(dir,Math.abs(dir[1])>.88?[1,0,0]:[0,1,0]));
   surface(m,points.map(([p,r,f=1,w=r],i)=>{
     const axis=unit(sub((points[i+1]||points[i])[0],(points[i-1]||points[i])[0]));

@@ -46,6 +46,13 @@ export function catalogue(id,s,world,life,actors) {
     const [x,y,z]=actor.pos, boat=['grain','barge'].includes(actor.key);
     const scale=actor.scale;
     const label=neighbors[id]?.[key]?.[0] ?? title(key);
+    if(actor.mount) {
+      // The whole animal, including ears, baggage and any rider, in profile.
+      const tall=actor.key==='camel'||actor.key==='rider';
+      const center=[x+8*actor.matrix[0],y+(tall?77:61)*scale,z+8*actor.matrix[2]];
+      add(figures,key,label,box,center,(tall?201:176)*scale);
+      return;
+    }
     add(boat?traffic:figures,key,label,box,[x,y+(boat?105:54)*scale,z],Math.max(158,actor.sw*1.6)*scale);
   }
   for(const t of life.standees||[]) if(t.poly) person(t.id,bounds(t.poly));

@@ -1,3 +1,4 @@
+import { animal } from './animals.js';
 import { person } from './figures.js';
 
 // Painted wood, woven straw and cloth. Figures use a 100-unit standing height,
@@ -93,51 +94,6 @@ export function basket(m,x,y,z,r,h) {
     m.rod([x+a*r*.72,y,z+b*r*.72],[x+a*r,y+h,z+b*r],.65,wood,.6,4);
   }
   m.rod([x,y+h,z],[x,y+h+.6,z],r*.91,ink,r*.91,12);
-}
-
-function beast(m,type,rider) {
-  const camel=type==='camel', donkey=type==='donkey', ox=type==='ox';
-  const fur=camel?0xa87a4b:donkey?0x746457:ox?0x534337:0x935d40;
-  const {rod,oval,moving}=m;
-  const h=camel?95:74;
-  for (const s of [-1,1]) for (const f of [-1,1]) {
-    moving(5*s*f);
-    const hip=[f*32,h,12*s], knee=[f*31+3,h*.48,13*s], ankle=[f*34,6,13*s];
-    rod(hip,knee,10,fur,4.7);
-    rod(knee,ankle,4.5,fur,3.2);
-    rod(ankle,[f*34+1,0,13*s],3.7,ink,5);
-  }
-  moving(0);
-  oval(0,h,0,50,24,22,fur,12);
-  rod([-42,h+9,0],[-55,h-32,3],3.6,ink,2);
-  rod([-55,h-32,3],[-52,h-50,4],4,ink,1);
-  const neck=camel?[61,h+45,0]:[50,h+(ox?9:28),0];
-  if (camel) {
-    rod([30,h,0],[54,h-5,0],19,fur,11);
-    rod([53,h-6,0],neck,12,fur,7);
-    for (const a of [-1,1]) oval(a*20,h+18,0,15,19,15,fur);
-  } else {
-    rod([30,h+1,0],neck,20,fur,10);
-    rod([24,h+18,0],[44,neck[1]+8,0],6,ink,4);
-  }
-  const [x,y]=neck;
-  const muzzle=[x+20,y-(camel?6:19),0];
-  rod(neck,muzzle,11,fur,7.7,9);
-  rod(add(neck,sub(muzzle,neck),.78),add(neck,sub(muzzle,neck),.86),8.8,wood);
-  oval(...muzzle,7,5,7,donkey?linen:wood);
-  for (const s of [-1,1]) {
-    rod([x-2,y+5,s*5],[x-6,y+(donkey?23:15),s*8],3.3,fur,.7);
-    if(ox) rod([x,y+4,s*6],[x+5,y+15,21*s],4,linen,.7);
-    oval(x+7,y+1,9*s,1.9,2,1.4,hair,5);
-    rod([x-3,y+8,s*6],[x+17,muzzle[1]+2,s*7],1.05,ink);
-    rod([x+17,muzzle[1]+2,s*7],[15,h+16,s*16],.8,rope);
-    m.box(0,h+13,s*20,42,25,3,rust);
-    if (!rider && !ox) {
-      oval(0,h+12,23*s,21,15,10,camel?straw:0x504a40);
-      for (const k of [-10,10]) rod([k,h+25,21*s],[k,h+3,32*s],1.6,rope);
-    }
-  }
-  if (rider) person(m,1,'rider',0,h-20,0);
 }
 
 function wagon(m,load) {
@@ -339,8 +295,8 @@ function model(key,distant=false) {
       }
       break;
     case 'grain': case 'barge': barge(m,key==='barge'); break;
-    case 'camel': case 'horse': case 'donkey': case 'ox': beast(m,key,false); break;
-    case 'rider': beast(m,'horse',true); break;
+    case 'camel': case 'horse': case 'donkey': case 'ox': animal(m,key); break;
+    case 'rider': animal(m,'horse',true); break;
     case 'fence':
       for(let x=-270;x<=270;x+=54) m.box(x,26,0,6,52,6,wood);
       for(const y of [18,47]) m.box(0,y,0,550,5,5,wood);
@@ -398,14 +354,6 @@ function silhouette(key) {
   } else if (['cart','logs','baskets','ox-wagon'].includes(key)) {
     m.box(0,75,0,135,74,82,ink);
     for(const s of [-1,1]) m.box(0,37,46*s,68,74,8,ink);
-  } else if (['ox','camel','horse','rider','donkey'].includes(key)) {
-    m.box(0,74,0,95,44,43,ink);
-    m.rod([30,74,0],[60,115,0],18,ink,11,5);
-    for(const s of [-1,1]) for(const f of [-1,1]) {
-      m.moving(s*f*5);
-      m.box(34*s,33,14*f,10,66,10,ink);
-    }
-    if(key==='rider') { m.moving(0); m.box(0,128,0,23,61,30,ink); }
   } else if (key==='gateway'||key==='fence') return model(key);
   else {
     body(0,0);
@@ -482,28 +430,33 @@ export function buildStreet(S,scene,G,random) {
 
   function actor(key,pos,scale,angle,gait=0,walked=0,alpha=1,lean=0,swings=[0,0]) {
     if(!cache.has(key)) {
-      const m=model(key), shadow=silhouette(key), small=model(key,true);
+      const m=model(key), small=model(key,true);
+      const mount=['camel','horse','donkey','ox','rider'].includes(key);
       const upload=f=>G.mesh(f.vertices,f.indices,false,false,f.surface);
       const mesh=upload(m);
       // Retain cuffs, folded sleeves and shoes when facial details and
       // individual stitches are already smaller than a screen pixel.
       let medium=mesh;
-      if (typeof key==='number') {
+      if (typeof key==='number' || mount) {
         const mid=sculpture();
         mid.medium=true;
-        person(mid,key);
+        if(mount) animal(mid,key==='rider'?'horse':key,key==='rider');
+        else person(mid,key);
         medium=upload(mid);
       }
-      cache.set(key,{mesh,medium,small:upload(small),shadow:G.mesh(shadow.vertices,shadow.indices)});
+      const low=upload(small);
+      cache.set(key,{mesh,medium,small:low,mount,shadow:mount?low:upload(silhouette(key))});
     }
     const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
     const matrix=[c,0,s,0, lean*c,scale,lean*s,0, -s,0,c,0, ...pos,1];
     const width=({grain:560,barge:560,logs:188,baskets:155,cart:155,'ox-wagon':155,sedan:174,festival:174,
-      camel:132,horse:118,donkey:116,ox:116,rider:122,porter:86,hero:86,courier:86,fence:0,gateway:0})[key]??39;
+      camel:154,horse:148,donkey:144,ox:132,rider:148,porter:86,hero:86,courier:86,fence:0,gateway:0})[key]??39;
     const radius = Math.max(width*.9,key==='gateway'||key==='fence'?320:145)*scale;
     const carrying=key==='hero'||key==='courier'||key==='porter';
     const pedestrian=typeof key==='number'||carrying||key==='labourer';
-    return {...cache.get(key),key,pedestrian,carrying,scale,center:[pos[0],pos[1]+60*scale,pos[2]],radius,matrix,pose:[gait,walked/scale/41,...swings],pos,alpha,sw:width*scale,angle};
+    const modelData=cache.get(key);
+    const pose=[gait,walked/scale/41,...swings];
+    return {...modelData,key,pedestrian,carrying,scale,center:[pos[0],pos[1]+60*scale,pos[2]],radius,matrix,pose,pos,alpha,sw:width*scale,angle};
   }
   return {trees,trunks,figures,actor,displays};
 }

@@ -1,0 +1,10 @@
+.score { display:inline-flex; align-items:center; white-space:nowrap; }
+.score-choice { position:relative; display:inline-grid; place-items:center; width:26px; height:30px; }
+.score-choice::before {
+  content:''; width:6px; height:6px; margin-top:-4px; border:solid #dec393;
+  border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+#controls .score-choice::before { margin-top:4px; transform:rotate(225deg); }
+.score-choice select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font:inherit; }
+.score-choice:focus-within { outline:2px solid var(--celadon); }
+.score-choice:hover::before { border-color:white; }

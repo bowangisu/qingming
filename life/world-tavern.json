@@ -13,8 +13,8 @@
   "description": "The street of the Sun family tavern from Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk a porter through the crowd.",
   "text": [
    "The street is the painting itself, laid back down on the ground it shows: from the painter’s own direction it lines up with the scroll exactly. The tavern, the restaurant beside it, the inn at the corner and the halls across the street are rebuilt as simple models dressed in their own painted timbers and tiles, so you can walk round them.",
-   "The people and animals are the painting’s own: the crowd round the storyteller, the sedan chairs and their bearers, the donkeys and porters, each cut out of the scroll and stood up where they are painted. The painting only ever shows one side of things, so a model’s far side wears its near side, mirrored.",
-   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere along the street, but not through a building; hold Shift to hurry. He, and everyone else, turns to face you like a paper cut-out.",
+   "Listeners gather around the storyteller while porters, sedan chairs and laden donkeys pass through the street. Look under the eaves for the jars on the shop counters. The shapes and colours of the figures are interpretations of the scroll.",
+   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere along the street, but not through a building; hold Shift to hurry.",
    "The sounds are synthesized, not recorded."
   ]
  },
@@ -35,8 +35,28 @@
   "reach": 1800,
   "start": [4720, 1190],
   "facing": [-1, 0],
-  "dist": 1250,
-  "pitch": 30
+  "dist": 1850,
+  "yaw": -17,
+  "pitch": 34
+ },
+ "person_height": 120,
+ "positions": {
+  "storyteller": [3345, 383],
+  "listener-1": [3300, 251],
+  "listener-2": [3415, 287],
+  "listener-3": [3518, 212],
+  "listener-4": [3605, 309],
+  "listener-5": [3478, 379],
+  "listener-6": [3770, 273],
+  "shop-man": [4203, 310],
+  "talker": [4510, 300],
+  "city-tree": [5448, 340],
+  "driver": [5153, 299],
+  "sedan-1": [4554, -226],
+  "sedan-2": [5037, -287],
+  "ox-cart": [3370, -551],
+  "ox": [3450, -330],
+  "xroad-cart": [2660, 768]
  },
  "models": [
   {"id": "sun-tavern", "about": "the Sun family's licensed tavern, its upper floor and balcony over the street, its decorated gateway on the facade; the roof's ridge is past the painting's top", "type": "traced", "eaves": [[4440, 268], [5610, 268]], "ridge": [[4620, 30], [5430, 30]], "eave_y": 752, "ridge_y": 900, "wall_at": [[4470, 900], [5300, 900], [5510, 750], [4680, 750]]},
@@ -114,10 +134,10 @@
   ]
  },
  "pois": [
-  {"id": "tavern", "title": "The Sun family tavern", "zh": "孙羊正店", "at": {"model": "sun-tavern", "h": 700}, "body": "The largest building in the street is the Sun family’s licensed tavern, a 正店 or “main shop”. Licensed taverns brewed their own wine and sold it on to smaller inns.", "link": ["index.html#tavern", "This scene on the scroll"]},
-  {"id": "gateway", "title": "The decorated gateway", "zh": "彩楼欢门", "at": {"ground": [4975, 880], "h": 520}, "body": "Across its front the tavern has tied up a gateway of poles dressed with flowers, the festive entrance Meng Yuanlao says every wine shop in the capital put up at its door."},
-  {"id": "sign", "title": "The lamp-box sign", "zh": "正店", "at": {"ground": [4515, 905], "h": 170}, "body": "A box sign by the door reads 正店. Signs like it held candles, to glow in the street at night."},
+  {"id": "tavern", "title": "The Sun family tavern", "zh": "孙羊正店", "at": {"model": "sun-tavern", "h": 552}, "body": "The largest building in the street is the Sun family’s licensed tavern, a 正店 or “main shop”. Licensed taverns brewed their own wine and sold it on to smaller inns.", "link": ["index.html#tavern", "This scene on the scroll"]},
+  {"id": "gateway", "title": "The decorated gateway", "zh": "彩楼欢门", "at": {"ground": [4728, 1015], "h": 383}, "body": "Across its front the tavern has tied up a gateway of poles dressed with flowers, the festive entrance Meng Yuanlao says every wine shop in the capital put up at its door."},
+  {"id": "sign", "title": "The lamp-box sign", "zh": "正店", "at": {"ground": [4430, 1025], "h": 170}, "body": "A box sign by the door reads 正店. Signs like it held candles, to glow in the street at night."},
   {"id": "storyteller", "title": "A storyteller", "zh": "说书", "at": {"tree": "storyteller", "h": 150}, "body": "A crowd has gathered in a ring round a man telling a story, some leaning in, some just passing and stopping to listen."},
-  {"id": "inn", "title": "An inn at the corner", "zh": "久住王员外家", "at": {"model": "inn", "h": 520}, "body": "Its sign reads 久住王员外家, roughly “for long stays: Squire Wang’s house”, an inn for travellers, where the side street comes in."}
+  {"id": "inn", "title": "An inn at the corner", "zh": "久住王员外家", "at": {"model": "inn", "h": 386}, "body": "Its sign reads 久住王员外家, roughly “for long stays: Squire Wang’s house”, an inn for travellers, where the side street comes in."}
  ]
 }

@@ -10,7 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;600&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=mandarin-1">
+<link rel="stylesheet" href="music.css?v=porter-2">
 </head>
 <body>
 <div id="stage">
@@ -24,7 +25,7 @@
 
 <header id="top">
   <button type="button" class="home" data-restart title="Back to the start"><span class="zh" lang="zh-Hans">清明上河图</span><span class="en">Along the River</span></button>
-  <div class="right"><button type="button" class="link" data-music data-music-label="Music" aria-pressed="false">Music off</button><button type="button" class="link" data-open-sources>Sources</button></div>
+  <div class="right"><span class="score"><button type="button" class="link" data-music data-music-label="Music" aria-pressed="false">Music off</button><span class="score-choice"><select aria-label="Background music" data-score><option value="mountains-water">Guzheng · High Mountains and Flowing Water</option><option value="scene">Clear Spring Day on the River</option></select></span></span><button type="button" class="link" data-open-sources>Sources</button></div>
 </header>
 
 <section id="intro" aria-label="Introduction"></section>
@@ -55,6 +56,7 @@
 
 <div id="track" aria-hidden="true"></div>
 <noscript><p class="noscript">This scroll needs JavaScript and WebGL 2 to unroll.</p></noscript>
-<script type="module" src="src/main.js"></script>
+<script type="importmap">{"imports":{"./src/music.js":"./src/music.js?v=mandarin-1"}}</script>
+<script type="module" src="src/main.js?v=mandarin-1"></script>
 </body>
 </html>

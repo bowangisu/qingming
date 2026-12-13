@@ -13,8 +13,8 @@
   "description": "The city gate from Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk a porter through the gateway and round the tower.",
   "text": [
    "The road is the painting itself, laid back down on the ground it shows: from the painter’s own direction it lines up with the scroll exactly. The gate’s platform, its tower and the shops along the street are rebuilt as simple models dressed in their own painted brickwork, timbers and tiles, and the passage runs right through the platform, so you can walk in at one side and out at the other.",
-   "The people and animals are the painting’s own: the camels, the travellers resting outside the gate, the rider, the cart and the porters, each cut out of the scroll and stood up where they are painted, with the willows and pines around them. The painting only ever shows one side of things, so a model’s far side wears its near side, mirrored.",
-   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the road and the street, through the gate, but not through a wall; hold Shift to hurry. He, and everyone else, turns to face you like a paper cut-out.",
+   "The camels pass through the gate between travellers, a rider and an ox cart. Look for the spoked wheels and the willow branches trailing beside the gate. The shapes and colours of the figures are interpretations of the scroll.",
+   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the road and the street, through the gate, but not through a wall; hold Shift to hurry.",
    "The sounds are synthesized, not recorded."
   ]
  },
@@ -37,8 +37,18 @@
   "reach": 1750,
   "start": [7880, 1255],
   "facing": [-1, 0],
-  "dist": 1350,
-  "pitch": 26
+  "dist": 2590,
+  "yaw": 23,
+  "pitch": 19
+ },
+ "person_height": 120,
+ "positions": {
+  "camel-a": [6118, -95],
+  "camel-b": [6400, -76],
+  "camel-c": [7500, -74],
+  "walker-2": [5950, -126],
+  "walker-3": [6530, -387],
+  "city-tree": [5448, 340]
  },
  "models": [
   {"id": "gate-platform", "about": "the gate's masonry platform, its walls sloping in; the passage runs through it from the street inside to the road outside, its mouth on the east face where the camel comes out", "type": "block", "base": [[6440, 1300], [7300, 1300], [7650, 1050], [6790, 1050]], "h": 469, "batter": [60, 150, 60, 0], "passage": {"d": [0.14, 0.44], "h": 300}},
@@ -111,8 +121,8 @@
   ]
  },
  "pois": [
-  {"id": "tower", "title": "The gate tower", "zh": "城楼", "at": {"model": "gate-tower", "h": 700}, "body": "A tall tower over the gateway, on a platform of brick and rammed earth with walls that slope inward as they rise. Up there, the painting shows only a single figure looking out.", "link": ["index.html#gate", "This scene on the scroll"]},
-  {"id": "passage", "title": "An open gate", "zh": "门洞", "at": {"ground": [7420, 1228], "h": 330}, "body": "No soldiers seem to be on guard. The Palace Museum scholar Yu Hui reads the open, unguarded gate as one of the picture’s quiet warnings; others see simply a city at peace."},
+  {"id": "tower", "title": "The gate tower", "zh": "城楼", "at": {"model": "gate-tower", "h": 520}, "body": "A tall tower over the gateway, on a platform of brick and rammed earth with walls that slope inward as they rise. Up there, the painting shows only a single figure looking out.", "link": ["index.html#gate", "This scene on the scroll"]},
+  {"id": "passage", "title": "An open gate", "zh": "门洞", "at": {"ground": [7330, 1228], "h": 288}, "body": "No soldiers seem to be on guard. The Palace Museum scholar Yu Hui reads the open, unguarded gate as one of the picture’s quiet warnings; others see simply a city at peace."},
   {"id": "camels", "title": "A camel caravan", "zh": "驼队", "at": {"tree": "camel-c", "h": 230}, "body": "Laden camels pass through the gateway one after another: one is just coming out of the passage while the others wait in the street behind it."},
   {"id": "travellers", "title": "Travellers outside", "zh": "行旅", "at": {"tree": "traveller-4", "h": 230}, "body": "Just outside the gate, people stop by the road under the willows: a rider in a broad hat, porters with their loads, a covered cart on its way in."}
  ]

@@ -13,8 +13,8 @@
   "description": "Dr. Zhao’s shop and the end of Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk the porter who is painted there.",
   "text": [
    "The street is the painting itself, laid back down on the ground it shows: from the painter’s own direction it lines up with the scroll exactly. Dr. Zhao’s shop, the houses beside it, the well, the stalls and the halls across the street are rebuilt as simple models dressed in their own painted timbers and tiles, so you can walk round them.",
-   "The people are the painting’s own, each cut out of the scroll and stood up where they are painted, with the willows where the scroll ends. The painting only ever shows one side of things, so a model’s far side wears its near side, mirrored.",
-   "Your walker is the porter painted right here, with two baskets on a shoulder pole: he starts where he stands in the scroll. He can go anywhere along the street, but not through a building or into the well; hold Shift to hurry. He, and everyone else, turns to face you like a paper cut-out.",
+   "The street opens onto a square well between the shops and parasols. A pine rises behind it, and a porter carries two baskets on a shoulder pole. The shapes and colours of the figures are interpretations of the scroll.",
+   "Your walker is the porter painted right here, with two baskets on a shoulder pole: he starts where he stands in the scroll. He can go anywhere along the street, but not through a building or into the well; hold Shift to hurry.",
    "The sounds are synthesized, not recorded."
   ]
  },
@@ -35,14 +35,23 @@
   "reach": 1450,
   "start": [1253, 1242],
   "facing": [-1, 0],
-  "dist": 1150,
-  "pitch": 28
+  "dist": 1480,
+  "yaw": -65,
+  "pitch": 24
  },
  "figures": [
   {"about": "the porter as painted, who is the walker here: taken off the ground", "poly": [[1236, 1060], [1290, 1060], [1294, 1086], [1348, 1090], [1348, 1110], [1298, 1112], [1302, 1168], [1316, 1236], [1290, 1248], [1196, 1248], [1200, 1170], [1208, 1110], [1158, 1104], [1158, 1084], [1212, 1088], [1228, 1072]]},
   {"poly": [[1158, 1098], [1214, 1100], [1218, 1214], [1140, 1216], [1144, 1168]]},
   {"poly": [[1296, 1106], [1350, 1104], [1370, 1160], [1370, 1218], [1290, 1218], [1294, 1160]]}
  ],
+ "person_height": 116,
+ "positions": {
+  "walker-shop": [1006, 318],
+  "well-1": [1843, 417],
+  "well-2": [1580, 495],
+  "shed-crowd": [2485, -486],
+  "east-group": [2530, 242]
+ },
  "models": [
   {"id": "zhao-shop", "about": "Dr. Zhao's shop, its sign 赵太丞家 under the eaves, the tall remedy boards at its door", "type": "traced", "eaves": [[1440, 600], [1810, 600]], "ridge": [[1500, 400], [1870, 400]], "eave_y": 435, "ridge_y": 550, "walls": 30, "style": "shop"},
   {"id": "zhao-west", "about": "the house beside it, west", "type": "traced", "eaves": [[1060, 600], [1435, 600]], "ridge": [[1120, 400], [1495, 400]], "eave_y": 435, "ridge_y": 550, "walls": 30, "style": "shop"},
@@ -102,8 +111,8 @@
   ]
  },
  "pois": [
-  {"id": "zhao", "title": "Dr. Zhao’s shop", "zh": "赵太丞家", "at": {"model": "zhao-shop", "h": 470}, "body": "Its sign reads 赵太丞家, “the house of Zhao, court physician”. Inside, two women with a child stand at the counter.", "link": ["index.html#end", "This scene on the scroll"]},
-  {"id": "remedy", "title": "The remedy boards", "zh": "集香丸", "at": {"ground": [1400, 905], "h": 270}, "body": "The tall boards by the door advertise 集香丸, pills “truly prescribed for harm done by wine”."},
+  {"id": "zhao", "title": "Dr. Zhao’s shop", "zh": "赵太丞家", "at": {"model": "zhao-shop", "h": 364}, "body": "Its sign reads 赵太丞家, “the house of Zhao, court physician”. Inside, two women with a child stand at the counter.", "link": ["index.html#end", "This scene on the scroll"]},
+  {"id": "remedy", "title": "The remedy boards", "zh": "集香丸", "at": {"ground": [1410, 1015], "h": 242}, "body": "The tall boards by the door advertise 集香丸, pills “truly prescribed for harm done by wine”."},
   {"id": "well", "title": "A square well", "zh": "井", "at": {"model": "well", "h": 130}, "body": "A square well in the street, with a wooden curb round it and people drawing water."},
   {"id": "stop", "title": "Where the painting stops", "zh": "卷尾", "at": {"ground": [1000, 1150], "h": 380}, "body": "A few steps past the shop the painting simply stops, among the willows. Several scholars have suspected that the scroll was cut short here."}
  ]

@@ -188,7 +188,8 @@ function buildDom() {
     <h1><span class="zh" lang="zh-Hans">${INTRO.zh}</span><span class="en">${INTRO.en}</span></h1>
     <ul class="meta">${INTRO.meta.map(m => `<li>${m}</li>`).join('')}</ul>
     ${credit()}
-    <p class="listen"><button type="button" class="tune" data-music aria-pressed="false"><span class="seal" lang="zh-Hans" aria-hidden="true">乐</span>Music to read by <span class="state">off</span></button></p>
+    <p class="listen"><button type="button" class="tune" data-music aria-pressed="false"><span class="seal" lang="zh-Hans" aria-hidden="true">乐</span><span>Music<span class="long-tune"> to read by</span></span> <span class="state">off</span></button>
+      <a class="start-journey" href="world.html?scene=road&meet&story"><span class="long-route">Play the story in </span><span class="short-route">Play in </span>3D →</a></p>
     <p class="hint"><span class="arrow" aria-hidden="true">←</span>${INTRO.hint}</p>`;
   const panels = $('#panels');
   CHAPTERS.forEach((ch, ci) => {
@@ -485,7 +486,7 @@ async function start() {
   motion.addEventListener?.('change', e => { REDUCED = e.matches; build(); });
   document.fonts?.ready.then(measure);
   addEventListener('keydown', e => {
-    if (e.target.closest?.('dialog, input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest?.('dialog, input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); step(1); }
     if (e.key === 'ArrowRight') { e.preventDefault(); step(-1); }
   });

@@ -13,6 +13,8 @@ Writes assets/world/<name>/: paint-0.webp and paint-1.webp (the region's two hal
 water.webp (with a river), bridge-face.webp, bridge-soffit.webp, bridge-deck.webp (with the bridge), the porter's
 pieces, the strollers, sprites.webp, scene.json; and a preview of the masks in tools/.
 Usage: python3 tools/make_world.py life/world-bridge.json source/Alongtheriver_QingMing.jpg assets/world/bridge
+Refresh just the geometry from the layout and original traces (no master needed):
+python3 tools/make_world.py --layout life/world-bridge.json assets/world/bridge
 """
 import json, math, sys
 from pathlib import Path
@@ -455,6 +457,8 @@ def load_spec(path):
     common = json.loads((Path(path).parent / 'world-common.json').read_text())
     out = {**{k: v for k, v in common.items() if k != 'about'}, **spec}
     out['swatch'] = {**common.get('swatch', {}), **spec.get('swatch', {})}
+    layout = Path(path).parent / 'world-layout.json'
+    out['layout'] = json.loads(layout.read_text())['models'] if layout.exists() else {}
     return out
 
 
@@ -462,6 +466,102 @@ def ground_at(m, bank, u, v):
     """the world (X, Z) of the ground point painted at (u, v)"""
     z = (m['c'] - v - bank) / m['s']
     return [round(u - m['a'] * z, 1), round(z, 1)]
+
+
+def planned_spec(W, model, plan):
+    """Convert a model rectangle to the same construction primitives as the trace."""
+    kind = model['type']
+    if kind == 'umbrella':
+        x, z = plan['centre']
+        y = W.bank + plan['height']
+        return dict(model, at=W.paint([x, y, z]), y=y, r=plan['radius'])
+    x, z = plan['at']
+    width, depth, height = plan['size']
+    angle = math.radians(plan.get('angle', 0))
+    c, s = math.cos(angle), math.sin(angle)
+    g = plan.get('floor', W.bank)
+    eave = g + height
+
+    def point(u, v, y):
+        return W.paint([x + c*u - s*v, y, z + s*u + c*v])
+
+    def rect(y, over=0, slope=0):
+        return [point(-over, -over, y), point(width+over, -over, y),
+                point(width+over, depth+over, y+slope), point(-over, depth+over, y+slope)]
+
+    if kind == 'block':
+        return {**model, 'base': rect(g), 'h': height,
+                **{key: plan[key] for key in ('batter', 'passage') if key in plan}}
+    if kind in ('awning', 'table'):
+        slope = plan.get('slope', 0)
+        return dict(model, corners=rect(eave, slope=slope), y=[eave, eave+slope])
+    rise, over, inset = plan['roof']
+    if kind == 'house':
+        home = dict(model, base=rect(g)[:2], depth=depth, wall=height,
+                    roof=dict(model['roof'], rise=rise, eave=over, hip=inset/(width/2+over)))
+        home.pop('recede', None)
+        return home
+    ridge = [point(t, depth/2, eave+rise) for t in (inset-over, width+over-inset)]
+    return dict(model, y=g, eave_y=eave, ridge_y=eave+rise, wall_at=rect(g),
+                eaves=rect(eave, over), ridge=ridge, bay=width/plan.get('bays', max(2, round(width/112))))
+
+
+def build_models(spec, W):
+    """Keep the painted trace for masks, depth and UVs. Only the walkable scene uses the floor plan."""
+    meshes, models = [], []
+    for md in spec.get('models', []):
+        plan = spec['layout'].get(md['id'])
+        build = BUILD[md['type']]
+        trace = build(W, md)
+        fitted = build(W, planned_spec(W, md, plan)) if plan else trace
+        parts = lambda m: m if isinstance(m, list) else [m]
+        for k, (src, dst) in enumerate(zip(parts(trace), parts(fitted), strict=True)):
+            meshes.append(src)
+            if src.idx != dst.idx:
+                raise ValueError(f"{md['id']}: layout changed face correspondence")
+            dst.uv = src.uv
+            data = dst.export(W, md['id'] + ('-back' if k else ''), kind=md['type'],
+                              **({'open': True} if md.get('posts') or md.get('open') else {}),
+                              **({'cull': True} if md['type'] == 'block' else {}))
+            if src.pos:
+                data['paintDepth'] = np.round(np.asarray(src.pos) @ W.home, 1).tolist()
+            if src.plain['idx']:
+                data['plain']['uv'] = np.round(W.paint(src.plain['axis']), 1).ravel().tolist()
+            models.append(data)
+    return models, meshes
+
+
+def place_layout(scene, spec):
+    """Derived coordinates shared by the full bake and the geometry-only update."""
+    for deck in scene.get('decks', []):
+        if 'model' in deck:
+            model = next(m for m in scene['models'] if m['id'] == deck['model'])
+            deck['y'] = model['arch']['y'][1]
+            deck['points'] = model['foot']['pts']
+    sources = {t['id']: t for key in ('trees', 'standees') for t in spec.get(key, [])}
+    for t in scene.get('trees', []):
+        source = sources[t['id']]
+        y = source.get('y', spec['bank'])
+        default = ground_at(spec['map'], y, *source['foot'])
+        x, z = spec.get('positions', {}).get(t['id'], default)
+        t['p'] = [x, y, z]
+    scene['walker']['height'] = spec.get('person_height', spec['walker']['height'])
+    if 'crowd' in scene:
+        scene['crowd']['height'] = spec['person_height'] - 4 if 'person_height' in spec else spec.get('crowd_height', 52)
+
+
+def update_geometry(spec_path, output):
+    spec = load_spec(spec_path)
+    path = Path(output) / 'scene.json'
+    scene = json.loads(path.read_text())
+    scene['models'], _ = build_models(spec, WM.World(**spec['map'], bank=spec['bank']))
+    for key in ('decks', 'pois', 'walk', 'page'):
+        if key in spec:
+            scene[key] = strip(spec[key])
+        else:
+            scene.pop(key, None)
+    place_layout(scene, spec)
+    path.write_text(json.dumps(scene, separators=(',', ':'), ensure_ascii=False))
 
 
 def main(spec_path, master_path, out_dir):
@@ -491,14 +591,9 @@ def main(spec_path, master_path, out_dir):
 
     # houses, sheds, awnings and umbrellas rebuilt as models: what they covered comes off the ground
     Wd = WM.World(spec['map']['a'], spec['map']['s'], spec['map']['c'], spec['bank'])
-    models, meshes = [], []
-    for Md in spec.get('models', []):
-        built = BUILD[Md['type']](Wd, Md)
-        for k, M in enumerate(built if isinstance(built, list) else [built]):     # a block through which a passage runs is two
-            meshes.append(M)
-            models.append(M.export(Wd, Md['id'] + ('-back' if k else ''), kind=Md['type'], **({'open': True} if Md.get('posts') or Md.get('open') else {}),
-                                   **({'cull': True} if Md['type'] == 'block' else {})))
-            if M.idx: rebuilt = np.maximum(rebuilt, grow((M.outline(Wd, (W, H), R) > .5).astype(np.float32), 3))
+    models, meshes = build_models(spec, Wd)
+    for M in meshes:
+        if M.idx: rebuilt = np.maximum(rebuilt, grow((M.outline(Wd, (W, H), R) > .5).astype(np.float32), 3))
 
     # the painted people, stood up: what they covered comes off the ground too
     silk_tone = np.median(rgb[((1 - river) * (dense < .15) * (np.arange(H)[:, None] > 22)) > .5], 0)
@@ -609,6 +704,7 @@ def main(spec_path, master_path, out_dir):
                             'rects': {k: v for k, v in place.items()}}
     if 'boat' in spec: scene['boat'] = {k: v for k, v in spec['boat'].items() if k not in ('poly', 'about')}
     if 'boats' in spec: scene['boats'] = [{k: v for k, v in Bt.items() if k != 'about'} for Bt in spec['boats']]
+    place_layout(scene, spec)
     (out / 'scene.json').write_text(json.dumps(scene, separators=(',', ':'), ensure_ascii=False))
 
     # a preview of what the masks decided, for checking by eye
@@ -622,4 +718,7 @@ def main(spec_path, master_path, out_dir):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    if sys.argv[1:2] == ['--layout']:
+        update_geometry(*sys.argv[2:4])
+    else:
+        main(*sys.argv[1:4])

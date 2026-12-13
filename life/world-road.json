@@ -13,7 +13,7 @@
   "description": "The opening of Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk a porter among the bare trees beside the charcoal donkeys.",
   "text": [
    "The fields are the painting itself, laid back down on the ground they show: from the painter’s own direction they line up with the scroll exactly. The plank bridge is rebuilt as a simple model on its stilts, dressed in its own painted timbers, and you can walk up onto it.",
-   "The donkeys, their drivers and the bare trees are the painting’s own, each cut out of the scroll and stood up where they are painted. The painting only ever shows one side of things, so everything turns to face you like a paper cut-out.",
+   "The charcoal donkeys carry panniers between the bare trees. You can walk around the trunks and follow the drivers along the road. The shapes and colours of the figures are interpretations of the scroll.",
    "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere among the trees; hold Shift to hurry.",
    "The sounds are synthesized, not recorded."
   ]
@@ -39,7 +39,7 @@
   "pitch": 24
  },
  "decks": [
-  {"about": "the plank bridge, a step up off the ground", "poly": [[36200, 1062], [36560, 1050], [36570, 1005], [36210, 1015]], "y": 140}
+  {"about": "the plank bridge, a step up off the ground", "model": "plank-bridge"}
  ],
  "models": [
   {"id": "plank-bridge", "about": "a plank bridge on stilts", "type": "awning", "corners": [[36200, 1062], [36560, 1050], [36570, 1005], [36210, 1015]], "y": [140, 140], "style": "boards"}

@@ -14,8 +14,8 @@
   "description": "The Rainbow Bridge from Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk a porter across it and go all the way round.",
   "text": [
    "The river and its banks are the painting itself, laid back down on the ground it shows: from the painter’s own direction they line up with the scroll exactly. The bridge, the boats, the halls, houses, sheds, stalls, tables and umbrellas along both banks are rebuilt as simple models dressed in their own painted timbers and roofs, so you can walk round them.",
-   "The people are the painting’s own: the crowd on the bridge, the street at the bridge’s foot, the porters on a boat and the trackers hauling another, each cut out of the scroll and stood up where they are painted, with the carts, horses, donkeys and willows beside them. The painting only ever shows one side of things, so a model’s far side wears its near side, mirrored, and where the painting is hidden behind something the gap is filled with its own blank water and silk.",
-   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the bridge and the banks around it, but not into the river or through a building; hold Shift to hurry. He, and everyone else, turns to face you like a paper cut-out.",
+   "Look over the railing to see the boatmen, then follow the towline to the trackers on the bank. The people on the bridge lean out when the boat approaches. The shapes and colours of the figures are interpretations of the scroll.",
+   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the bridge and the banks around it, but not into the river or through a building; hold Shift to hurry.",
    "The near miss is staged from what the painting shows at its moment; how it got there is imagined. The sounds are synthesized, not recorded. The notes quote Meng Yuanlao’s memoir of Kaifeng, 东京梦华录 (1147)."
   ]
  },
@@ -100,6 +100,13 @@
    "hz": 0.16
   },
   "poly": [[19480, 640], [19520, 560], [19600, 470], [19700, 440], [19800, 430], [19950, 430], [20060, 330], [20200, 170], [20300, 200], [20470, 390], [20480, 560], [20430, 660], [20300, 690], [20100, 740], [19900, 790], [19700, 800], [19520, 790]]
+ },
+ "positions": {
+  "far-bank-cart": [18558, 2010],
+  "street-horse": [18783, -289],
+  "black-donkey": [18616, -724],
+  "wine-horse": [18112, -813],
+  "wine-gateway": [17704, -1032]
  },
  "models": [
   {"id": "teahouse", "about": "the open teahouse at the bridge's far end", "type": "house", "base": [[20100, 292], [20330, 286]], "depth": 150, "wall": 140, "posts": true, "bays": 3, "roof": {"type": "hip", "hip": 0.25, "rise": 45, "eave": 14}},

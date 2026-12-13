@@ -13,8 +13,8 @@
   "description": "The grain boats on the Bian River from Along the River During the Qingming Festival, rebuilt in 3D from the painting: walk a porter along the landing.",
   "text": [
    "The river and its banks are the painting itself, laid back down on the ground they show: from the painter’s own direction they line up with the scroll exactly. The sheds along the bank are rebuilt as simple models dressed in their own painted timbers and mats, so you can walk round them.",
-   "The people, the boats and the willows are the painting’s own, each cut out of the scroll and stood up where they are painted: the porters carrying sacks ashore, the people at the sheds, and the big grain boats, which the painting shows nearly end-on, standing on the water as cut-outs.",
-   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the banks, but not into the river or through a shed’s wall; hold Shift to hurry. He, and everyone else, turns to face you like a paper cut-out.",
+   "The grain boats sit low in the water at the landing. Walk along the bank to see the sacks in the open hold and the curved covers on the neighbouring boats. The shapes and colours of the figures are interpretations of the scroll.",
+   "Your walker is a porter with two baskets on a shoulder pole, borrowed from the street outside Dr. Zhao’s shop near the end of the scroll. He can go anywhere on the banks, but not into the river or through a shed’s wall; hold Shift to hurry.",
    "The sounds are synthesized, not recorded."
   ]
  },
@@ -48,6 +48,10 @@
  },
  "swatch": {
   "water": [26600, 1250, 26920, 1530]
+ },
+ "person_height": 104,
+ "positions": {
+  "willow-ne": [28489, 1110]
  },
  "models": [
   {"id": "tea-shed", "about": "eating places along the bank, their tables under a long open shed", "type": "traced", "eaves": [[27050, 610], [27700, 595]], "ridge": [[27110, 430], [27580, 410]], "eave_y": 230, "ridge_y": 330, "open": 16},
@@ -104,6 +108,6 @@
  "pois": [
   {"id": "boats", "title": "Grain boats", "zh": "粮船", "at": {"tree": "grain-boat", "h": 470}, "body": "In the Northern Song the Bian River was the main route carrying grain from the south to the capital, Kaifeng. Here two deep-laden boats are moored at the bank.", "link": ["index.html#grain", "This scene on the scroll"]},
   {"id": "porters", "title": "Porters with sacks", "zh": "卸粮", "at": {"tree": "porter-2", "h": 170}, "body": "Porters carry the sacks ashore on their backs, one after another, to a man seated on the pile."},
-  {"id": "sheds", "title": "Sheds on the bank", "zh": "食棚", "at": {"model": "tea-shed", "h": 320}, "body": "Along the bank, people eat and drink at tables under open sheds, looking out over the boats."}
+  {"id": "sheds", "title": "Sheds on the bank", "zh": "食棚", "at": {"model": "tea-shed", "h": 292}, "body": "Along the bank, people eat and drink at tables under open sheds, looking out over the boats."}
  ]
 }

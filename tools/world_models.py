@@ -253,8 +253,8 @@ def awning(W, A):
     P = [W.at(*A['corners'][0], yf), W.at(*A['corners'][1], yf), W.at(*A['corners'][2], yb), W.at(*A['corners'][3], yb)]
     M = Mesh(); M.arch = arch(A.get('style', 'mat'), A.get('ground', W.bank), min(yf, yb), max(yf, yb))
     nn = np.cross(P[1] - P[0], P[3] - P[0]); nn /= np.linalg.norm(nn) or 1
-    M.face([P[0], P[1], P[2], P[3]], [W.paint(p) for p in P], nn if nn[1] > 0 else -nn); M.outline_face([P[0], P[1], P[3], P[2]])
-    M.foot = {'kind': 'box', 'y': A.get('ground', W.bank), 'pts': [[round(float(q[0]), 1), round(float(q[2]), 1)] for q in (P[0], P[1], P[3], P[2])]}
+    M.face([P[0], P[1], P[2], P[3]], [W.paint(p) for p in P], nn if nn[1] > 0 else -nn); M.outline_face(P)
+    M.foot = {'kind': 'box', 'y': A.get('ground', W.bank), 'pts': [[round(float(q[0]), 1), round(float(q[2]), 1)] for q in P]}
     g = A.get('ground', W.bank)
     for p in P: M.timber(p, np.array([p[0], g, p[2]]), 2.0)
     return M

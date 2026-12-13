@@ -1,69 +1,109 @@
-// The music: 河上春晴 (Clear Spring Day on the River), an original piece for zither and flute in the pentatonic gong
-// mode, synthesized by tools/make_music.py. It plays on the scroll and in every 3D scene. Browsers only let a page
-// start sound after the visitor does something on it, so it is off until they press a Music button; that choice
-// is remembered on this device, and the piece carries on from where it was when they go from the scroll into a
-// scene or back. Buttons marked data-music turn it on and off; each shows the state in its .state span, or as its
-// whole text.
-const URL = 'assets/music/along-the-river.mp3';
-const KEY = 'qm-music', AT = 'qm-music-at';
-const store = {
-  get(k, s = localStorage) { try { return s.getItem(k); } catch { return null; } },
-  set(k, v, s = localStorage) { try { s.setItem(k, v); } catch { /* private mode: remembered for this page only */ } },
-};
+// Each score keeps its own playhead across pages.
+const KEY='qm-music';
+let track='mountains-water', want=false, level=.52;
+try { if(localStorage.getItem('qm-score')==='scene') track='along-the-river'; } catch {}
+try { want=localStorage.getItem(KEY)==='on'; } catch {}
+let audio, ctx, gain, pauseTimer;
+const listeners=new Set();
 
-let audio = null, want = store.get(KEY) === 'on', fade = 0, level = .85;
-const listeners = new Set();
-
-function element() {
-  if (audio) return audio;
-  audio = new Audio(URL);
-  audio.loop = true; audio.preload = 'auto'; audio.volume = 0;
-  const at = +store.get(AT, sessionStorage);
-  if (at > 0) audio.addEventListener('loadedmetadata', () => { if (at < audio.duration) audio.currentTime = at; }, { once: true });
-  addEventListener('pagehide', () => store.set(AT, String(audio.currentTime), sessionStorage));
-  audio.addEventListener('playing', show); audio.addEventListener('pause', show);
-  return audio;
+function prepare() {
+  if(audio) return;
+  audio=new Audio('assets/music/'+track+'.mp3');
+  audio.loop=true;
+  const key=()=>'qm-music-at-'+track;
+  audio.addEventListener('loadedmetadata',()=>{
+    try {
+      const at=Number(sessionStorage.getItem(key()));
+      if(at>0 && at<audio.duration) audio.currentTime=at;
+    } catch {}
+  });
+  window.addEventListener('pagehide',()=>{
+    try { sessionStorage.setItem(key(),String(audio.currentTime)); } catch {}
+  });
+  // The audio clock keeps fades smooth even during slow WebGL frames.
+  ctx=new (window.AudioContext || window.webkitAudioContext)();
+  gain=ctx.createGain();
+  gain.gain.value=0;
+  ctx.createMediaElementSource(audio).connect(gain).connect(ctx.destination);
+  audio.onplaying=audio.onpause=show;
 }
-function ramp(to, seconds, done) {               // volume, eased in or out (phones that ignore volume just start and stop)
-  cancelAnimationFrame(fade);
-  const from = audio.volume, t0 = performance.now();
-  const step = now => {
-    const k = Math.min(1, (now - t0) / (seconds * 1000));
-    audio.volume = Math.max(0, Math.min(1, from + (to - from) * k * k * (3 - 2 * k)));
-    if (k < 1) fade = requestAnimationFrame(step); else done?.();
-  };
-  fade = requestAnimationFrame(step);
+function ramp(value,time) {
+  const now=ctx.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(value,now,time);
+}
+function unlock() {
+  if(want && !document.hidden && audio && (audio.paused || ctx.state!=='running')) start();
 }
 function start() {
-  const a = element();
-  a.play().then(() => ramp(level, 2.5)).catch(() => {
-    // not allowed yet: wait for the visitor's first touch, click or key on the page
-    const go = () => { removeEventListener('pointerdown', go, true); removeEventListener('keydown', go, true); if (want) start(); };
-    addEventListener('pointerdown', go, true); addEventListener('keydown', go, true);
-  });
-  show();
+  if(document.hidden) return;
+  clearTimeout(pauseTimer);
+  prepare();
+  ctx.resume().catch(()=>{});
+  audio.play().catch(()=>{}); // Autoplay may need another user gesture.
+  ramp(level,.48);
 }
-function stop() { if (audio) ramp(0, .8, () => audio.pause()); show(); }
+function stop() {
+  if(!audio) return;
+  ramp(0,.1);
+  pauseTimer=setTimeout(()=>{ if(!want) audio.pause(); },550);
+}
 function show() {
-  const on = want, playing = audio && !audio.paused;
-  document.querySelectorAll('[data-music]').forEach(b => {
-    b.setAttribute('aria-pressed', String(on));
-    const s = b.querySelector('.state') || b;
-    s.textContent = b.dataset.musicLabel ? `${b.dataset.musicLabel} ${on ? 'on' : 'off'}` : on ? 'on' : 'off';
-    b.classList.toggle('playing', !!playing);
+  document.querySelectorAll('[data-music]').forEach(b=>{
+    b.setAttribute('aria-pressed',String(want));
+    const s=b.querySelector('.state') || b;
+    s.textContent=(b.dataset.musicLabel ? b.dataset.musicLabel+' ' : '')+(want?'on':'off');
+    b.classList.toggle('playing',!!audio && !audio.paused);
   });
-  listeners.forEach(f => f(on));
+  listeners.forEach(f=>f(want));
 }
 
-export const music = {
-  get on() { return want; },
-  toggle() { want = !want; store.set(KEY, want ? 'on' : 'off'); if (want) start(); else stop(); return want; },
-  // how loud against everything else: the 3D scenes turn it down a little while their own sounds play
-  level(v) { level = v; if (audio && want && !audio.paused) ramp(v, .6); },
-  onChange(f) { listeners.add(f); },
-  setup() {
-    document.addEventListener('click', e => { if (e.target.closest('[data-music]')) music.toggle(); });
+export const music={
+  get on(){return want},
+  toggle() {
+    want=!want;
+    try { localStorage.setItem(KEY,want?'on':'off'); } catch {}
+    if(want) start(); else stop();
     show();
-    if (want) start();
+    return want;
   },
+  level(value) {
+    if(value===level) return;
+    const time=value<level ? .042 : .42;
+    level=value;
+    if(audio && want) ramp(value,time);
+  },
+  onChange(f){listeners.add(f)},
+  select(next) {
+    if(track===next) return;
+    if(audio) {
+      try { sessionStorage.setItem('qm-music-at-'+track,String(audio.currentTime)); } catch {}
+      audio.pause();
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.value=0;
+      audio.src='assets/music/'+next+'.mp3';
+    }
+    track=next;
+    if(want) start();
+  },
+  setup() {
+    const picker=document.querySelector('[data-score]');
+    picker.value=track==='along-the-river' ? 'scene' : track;
+    const label=()=>picker.title=picker.selectedOptions[0].textContent;
+    label();
+    picker.addEventListener('change',()=>{
+      const mode=picker.value;
+      try { localStorage.setItem('qm-score',mode); } catch {}
+      label();
+      music.select(mode==='scene' ? 'along-the-river' : mode);
+    });
+    document.addEventListener('click',e=>{ if(e.target.closest('[data-music]')) music.toggle(); });
+    for(const event of ['pointerdown','keydown','touchend']) addEventListener(event,unlock,true);
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden) audio?.pause();
+      else if(want) start();
+    });
+    show();
+    if(want) start();
+  }
 };

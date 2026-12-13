@@ -23,8 +23,8 @@ page.
 **Every scene can be walked in 3D** (`world.html?scene=<id>`, entered from the lacquered plaque in each scene). Each
 view rebuilds its stretch of the scroll as a small world you can go all the way round. It opens on the painting, flat,
 then lifts into 3D: the buildings, boats, sheds, stalls and umbrellas are rebuilt as simple models dressed in their
-own painted timbers and tiles, and the painting's own people, carts, horses, donkeys and camels stand up where they
-are painted. The ground is the painting laid back down on the ground it shows, and you walk a porter from the end of
+own painted timbers and tiles, and the figures, trees and carts are modelled in the round, with positions based on the
+painting. The ground is the painting laid back down on the ground it shows, and you walk a porter from the end of
 the scroll among them.
 
 | scene | `?scene=` | what is rebuilt |
@@ -33,20 +33,55 @@ the scroll among them.
 | Willow for Qingming | `willow` | the sedan chair with willow on its roof and its party, riders on the lower road, a farmhouse, the old willows |
 | Grain on the Bian River | `grain` | the river, the grain boats moored at the bank, porters carrying sacks ashore, the eating sheds |
 | Under the Rainbow Bridge | `bridge` (the default) | the bridge, the big boat and the near miss, eleven more boats, about forty buildings and stalls, the trackers |
-| Through the city gate | `gate` | the gate's platform with a passage you walk through, the tower on top, the camel caravan, the travellers outside |
+| Through the city gate | `gate` | the gate's platform with its walkable outer stair and passage, the tower on top, the camel caravan, the travellers outside |
 | The Sun family tavern | `tavern` | the tavern and its neighbours, the halls across the street, the storyteller's crowd, sedan chairs and donkeys |
 | Dr. Zhao's shop | `end` | the shop and its remedy boards, the square well, the parasols, the halls across the street; the porter you walk is the one painted here |
 
 When the scroll has rolled up again, after the closing notes, a gallery of the seven scenes (a picture of each in 3D,
 made by `tools/make_thumbs.mjs`) leads back into any of them.
 
-**Music:** 河上春晴 (*Clear Spring Day on the River*), an original piece for a plucked zither like the guzheng and an
-end-blown flute like the xiao, in the pentatonic gong mode on D, about two and a half minutes, looping. It is composed
-and synthesized note by note in `tools/make_music.py` (nothing sampled or recorded): the zither's strings as sums of
-decaying partials with a pick's click, its left-hand bends, shakes, falls and sweeps across the strings; the flute's
-breath, swells, late vibrato and grace notes; a synthesized hall. *Music* on the title page or in the header turns it on
-(browsers only allow sound after a click); the choice is remembered on the device, and the piece carries on from where
-it was between the scroll and the 3D scenes.
+**Music** starts off. Choose the arrow beside **Music** in the header or in a 3D scene to switch scores.
+The default is a short solo guzheng adaptation of passages from 高山 (*High Mountains*) and 流水
+(*Flowing Water*) in Zhu Quan’s 1425 guqin collection
+[*Shenqi Mipu*, NCL 06794, PDF pages 30–31 and 33](https://commons.wikimedia.org/wiki/File:NCL-06794_臞仙神奇秘譜.pdf).
+It uses selected string patterns, simplified slides, octave repeats and freely timed phrases.
+`python tools/render_qin.py` renders the 1:58 loop with synthesized strings, NumPy and ffmpeg.
+Music selection and playback preferences are saved separately. Switching districts keeps this track playing.
+
+The other selection, 河上春晴 (*Clear Spring Day on the River*), is the site's existing
+zither and flute track. Both tracks remember their positions between the scroll and 3D scenes.
+
+## The brush case
+
+[Play the story](world.html?scene=road&meet&story) or choose **Play story** in any 3D district.
+Carry Old Shen’s gift to his daughter Mei. Follow each route or steer to explore on your own.
+Talk to the marked resident and choose **Show the brush case**. Choose **Search the painting**
+to solve the clue on the original handscroll. Tap the detail, move the cursor with the arrow
+keys and press Enter, or choose an answer. **Hint** and **Enlarge** help with small details.
+
+Each district adds a seal. The player’s choice at Rainbow Bridge changes Mei’s response and
+the detail included in the downloadable map. The story is fictional. Progress survives
+a reload in this tab. Replaying leaves the side stories and coin balance intact.
+The seven clues and crop coordinates live in `src/letter.js`. Run
+`node tools/check_quest.mjs http://127.0.0.1:8174` with Playwright and the preview server.
+Append `--mobile` to start on the bridge and test the other ending.
+
+## A porter’s journey
+
+Start at [the charcoal road](world.html?scene=road&meet&journey) or open **Journey** in any 3D district.
+Walk to the marked exits in either direction. Choose a destination in the journal for a guided walk,
+or steer to take over. The small map marks exits and traces the route. The seven modeled districts share
+one WebGL context. A short pan across the scroll stands in for the unmodeled distances between them.
+
+Choose **Find Drover** for *Two halves of a tally* or **Find Boatman** for *Who saved the boat?*
+Press **E** or tap the speech bubble on arrival. The delivery route and the version of the bridge story
+you tell affect later replies. The tab remembers your progress, coins and tea errand across district
+changes and reloads. These are fictional stories inspired by the painting.
+
+**Compare** opens a subject list with synchronized zoom. Use **Pick in scene** to tap a subject, or open a
+comparison from a numbered note. The original side uses full-resolution scroll tiles and source annotations.
+The other side is a camera view of the actual scene. Invented passersby have no individual source portrait.
+The original and reconstructed views can differ in perspective and pose.
 
 ## Run it
 
@@ -61,6 +96,13 @@ scene opens on it: `#road`, `#willow`, `#grain`, `#bridge`, `#gate`, `#tavern`, 
 Controls: scroll or swipe to read; <kbd>←</kbd> goes to the next scene and <kbd>→</kbd> to the previous one (reading
 runs leftward); the seals above the strip map jump to a scene. With *reduce motion* set in the system, flights become
 cross-fades, the slow push-in stops and the water and mist hold still.
+
+With the server running and Playwright's Chromium installed, run
+`node tools/check_world.mjs http://127.0.0.1:8000` to check all seven scenes, the stair and passage, both
+bridge decks and the near miss. Set `PLAYWRIGHT` to the module path if installed outside the project.
+
+Run `node tools/check_journey.mjs http://127.0.0.1:8000` to test the two storylines, or append
+`--reverse` to walk back from the well and check comparison canvases.
 
 ## How it works
 
@@ -90,45 +132,74 @@ at Y = 0 and the land raised to Y = 110. A point (X, Y, Z) is painted at *u* = X
   seen from far round the side they would lie flat. There they fade toward blank silk, and everything dissolves into
   mist beyond the painting's edges and a short way from the bridge.
 - **The bridge** is a designed, symmetric arch between two feet on the river's edge. Its deck lands on both banks. Its
-  faces are the painted bridge, stretched between the painted curves: the railing along the painted rail, the face
-  between the painted deck line and the arch. The far side wears the near side, as a symmetric bridge would. The deck is
+  faces take the painted strip between the deck and the arch. Open wooden rails follow the deck on both sides.
+  Crossbeams and braces follow the underside of the arch. The far side wears the near side, as a symmetric bridge would. The deck is
   planks on the silk's weave; the underside is the rafters painted under the arch. The painted right end, hidden
   behind the boat's mast, takes the left end's timbers.
-- **The boat** stands on its painted waterline with the painted gunwale above it; a deck, a cabin with a rounded roof
-  and a mast with its stays sit on top. Every vertex carries the painting pixel it shows. On the side the painter saw,
-  that is the pixel it is painted at. On the far side, which he never saw, it is the matching pixel on the near side,
-  mirrored. It rocks slowly.
+- **The grain boat at Rainbow Bridge** in `src/grain-boat.js` takes its heading from the ends of the painted
+  waterline. Its planked hull, cabin, roof deck and thirteen crew members share a rocking frame. The crew's
+  hands follow the oars, poles, hauling line and windlass as the mast lowers. The dimensions and poses
+  interpret the painting, including parts hidden from the painter. Open `world.html?scene=bridge&boat` to
+  orbit the boat, or choose **Boat view** on the walk. Escape returns to the walk.
 - **Each scene** covers a stretch of the scroll at its full height (the bridge: x 16,400–22,800), read as the
   painting in two halves (so each texture stays within what phones hold) with masks for open water and land beside
   it. A scene without a river (road, willow, gate, tavern, end) is all land.
-- **Houses, sheds, awnings and umbrellas** (`tools/world_models.py`) are simple shapes fitted over the painted ones by
-  eye: a house is a front wall's two painted corners, a depth, a wall height and a hip, gable or shed roof; a *traced*
-  building is its painted roof's eave corners and ridge ends, at an eave and ridge height, with walls or corner posts
-  under it (the big near-bank halls, the wine shop and its gate; its walls can also stand on their own painted feet,
-  as the gate tower's do on its platform); an awning or a table is four painted corners on poles; an umbrella is a
-  painted centre and radius; a *block* is masonry with sloping walls, four painted corners at the ground and a
-  height, with a passage through it (the city gate's platform). Every vertex shows the painting where
-  the painter could see that face and the opposite face, mirrored, where he could not; posts show the painted post
-  they stand in front of. They were placed by drawing each model's edges over the scan and adjusting by eye.
-- **More boats** use the big boat's builder: a painted waterline and gunwale, a beam, an optional cabin, a slow rock.
-- **The painting's own people** are cut out where they stand. For each group the spec lists head centres; each figure
-  takes the brushwork inside a rough figure shape below its head (the nearer of two figures keeps what they share),
-  and where the painting hides its legs (behind the railing, behind people in front) its robe is carried down to its
-  feet with a hem and shoes drawn in the painting's ink. On the bridge each stands behind the front railing, as far
-  back across the deck as it is painted above the rail.
-- **Willows, carts, horses, donkeys, a sedan chair and the wine shop's pole gateway** are cut-outs that turn to face
-  you, standing at their painted foot: carts and animals cut along their outline, willows and the gateway along their
-  strokes (how much darker than the silk each pixel is, so thin lines stay whole). Willows sway; animals shift.
-- **Walkers** turn to face you: the porter from the street outside Dr. Zhao's shop (x ≈ 1150–1375, y ≈ 1055–1250),
-  in three pieces so his baskets swing, and seven walkers traced from other scenes. Every cut-out's colours are scaled
-  so the silk round it matches the scene's silk, so no pale halo shows. Seen as painted, cut-outs stand flat across
-  the scroll; as the camera frees they turn to face it.
-- **Moving through it:** some of the painting's own figures walk (life/world-bridge.json, `walks`): the donkey, the
-  loaded horse, the sedan chair and its bearer, two porters and the two carts head down the street, each a set
-  distance before fading and coming round again, and mirror themselves so they never walk backwards on screen. The
-  carts' wheels are cut out separately and turn as far as the cart rolls. The trackers lean into their towline a
-  step at a time and their boat surges against it. Seen as painted, everyone stands exactly where the painter put
-  them: the walking grows as the scene lifts.
+- **Floor plans** in `life/world-layout.json` give the buildings, stalls and bridges dimensions independent of
+  the scroll’s perspective. Each rectangle starts at its front left corner `at: [X, Z]`. The three values in
+  `size` are frontage, depth and height above the floor. The angle turns the frontage from +X toward +Z in degrees.
+  The roof values are rise, overhang and ridge inset. A shop appearing in two scenes uses the same plan in both.
+  The scale is estimated from the figures, with a porter 120 units tall in the gate and tavern scenes.
+- **Painted surfaces** retain the original traces in `life/world-<scene>.json`. The baker uses each trace for
+  the ground mask, texture coordinates and visibility depth, then fits the same faces to the plan. This keeps
+  a building’s painted tiles and timbers attached as its proportions change. A hidden side borrows its opposite
+  side, mirrored. The camera, walking boundaries, map and shadows use the fitted geometry.
+- **Construction details** (`src/construction.js`) are built at load time from the baked models. The traced roof
+  slopes curve up to the ridge and lift at the corners, keeping the original painted texture coordinates. Posts,
+  brackets, balcony rails, bridge timbers, parasol ribs and planks share one static mesh. These details interpret
+  the painting. They are not surveyed dimensions. The gate's lower stair can be climbed to the landing above the
+  street. The upper flight is architectural detail. The passage beneath keeps its original walking height.
+- **Daylight** in `src/daylight.js` fades in as the scroll lifts. Compare
+  `world.html?scene=bridge&boat` with `world.html?scene=bridge&boat&classic` for the earlier lighting.
+  At load time the renderer draws a 2048 × 2048 sun depth map and four 1024 × 1024 views of the static
+  geometry in a second depth texture. Those four views estimate how much sky reaches a point under an eave
+  or an arch. The shader combines filtered sunlight, cool skylight and an approximation of warm reflected
+  light. These maps are separate from the depth image that decides where to use the painted surface.
+- **Materials** in `src/materials.js` use four seamless maps for wood, stone, fired tiles and linen.
+  The red and green channels store the tangent normal, blue stores roughness and alpha varies the base colour.
+  The shader uses a GGX specular response to sunlight. Beams follow the grain, tiles follow the roof pitch
+  and the weave follows the garment through a step. Regenerate the maps with `node tools/make_materials.mjs`
+  using Node 22.2 or newer. No baking step is needed to view the checked-in maps.
+- **Atmosphere and water** share the same sun direction. The river uses the local wave slope to distort
+  a mirrored view of the scene, strengthen reflections at grazing angles and break up highlights. The
+  distant trees, roofs and towers are procedural scenery beyond the walkable area, imagined to carry the
+  horizon through camera turns. They do not change the scroll, map or walking boundaries.
+- **Other boats** and the `&painted` version of the grain boat use the original painted hulls and cabins.
+- **The porter** in `src/figures.js` follows the figure outside Dr. Zhao’s shop. Open
+  `world.html?scene=bridge&porter` for the full figure or `world.html?scene=bridge&portrait` for his face
+  and stitched collar. Drag to orbit and use the wheel or pinch
+  to zoom toward his face. The camera follows him as he walks. His feet follow the slope of the bridge and
+  the two covered baskets swing independently from the shoulder pole. The player’s indigo jacket,
+  red scarf, knotted parcels and double gourd are interpretive additions.
+  Hold **Shift** to run or toggle **Run** on screen. **Space** jumps, **B** bows, and nearby
+  onlookers can nod back. The buttons work with the touch pad. `src/porter.js` times the
+  takeoff and landing relative to the walkable surface. Jumps preserve the existing boundaries.
+- **Walking** in `src/skeleton.js` uses 15 bones per pedestrian. Two-link inverse kinematics positions
+  each ankle. Adjacent bones share the mesh at the knees, elbows, waist and neck. The same pose drives the
+  moving shadow. The porter holds his pole with both arms while each load pivots under it. The boat crew
+  use their own arm solver to keep their hands on the moving ropes, oars and poles.
+- **Figures and trees** in `src/street.js` use the porter's height and the painted positions as guides.
+  Local +X points forward. The crew and street figures share shaped faces and folded robes. Finer features,
+  expressions and colours interpret the small brush marks in the scroll. Cart wheels turn by the distance
+  travelled divided by the wheel radius. Each sedan chair and both bearers move as one group.
+- **Street and river details** include forked bare trees, pines and willows, clay jars on counters, pack animals,
+  covered carts and the moored grain barges. Tree roots occupy space on the walking map. A second, lower-resolution
+  shadow map follows moving figures. The renderer shares meshes, skips objects outside each view and simplifies
+  distant figures and reflections. The static shadow map includes trees at rest.
+- **The earlier cut-paper view** remains available with `&painted` appended to any scene URL. It uses the original
+  traced sprites, which turn toward the camera. The default view skips downloading those textures. Both versions
+  start on the same flat painting. The 3D shapes, colours and poses are artistic estimates.
+- **Routes** in `life/world-<scene>.json` guide the people, animals and carts through the scene. Each group fades
+  at the ends of its route. The trackers lean into their towline and their boat surges against it.
 - **The near miss** (*Watch the near miss*, or by itself the first time the porter reaches the crown): the big boat
   swings in toward the arch with its mast up; the crew lower it and brace two poles against the arch, the bow recoils,
   someone lets a rope down from the deck and the crowd at the railing leans out. It ends exactly as painted.
@@ -139,14 +210,45 @@ at Y = 0 and the land raised to Y = 110. A point (X, Y, Z) is painted at *u* = X
   stall, building and boat, and under the arch. Thin ink lines, a ribbon the vertex shader widens to a pixel or so
   on screen with a wavering weight, follow the edges of everything rebuilt (roofs, eaves, walls, gunwales, the
   bridge's rails and arch), so its invented sides read as brushwork. None of it shows while the scene is flat.
-- **Sound** (off until *Sound* is pressed; all synthesized with Web Audio, nothing recorded): the river as filtered
-  noise with a slow swell, crowd talk where the crowds are (murmuring voices made of a buzz and a breath through two
-  formant filters, spoken in random syllables), creaking hulls, and in the near miss the mast's groan, the poles'
-  thud, the rope's whistle and shouts from the deck. Every source has a place in the world and is heard from the
-  camera.
+- **Sound** turns on positional effects. The mix uses short tones for footsteps, hooves, birds, bells,
+  shop bowls and creaking wood. The near miss adds the pole impact, the rope pulling tight and the crew's calls.
+  Between events the effects fall silent. Music and spoken dialogue have independent controls.
 - **Points of interest:** seals on the bridge, the big boat, the stalls on the deck, the wine shop, the trackers and
   a restaurant open notes. The notes quote Meng Yuanlao's memoir of Kaifeng, 东京梦华录 (1147), where it has
   something to say, describe what the painting shows where it does not, and link back to the scroll's scenes.
+- **Conversations** are imagined exchanges based on activities in each scene. Try
+  `world.html?scene=bridge&meet` to start near a boatman. Approach a pedestrian and press **E**, select the
+  speech bubble or tap the person. Ask about the scene, then choose Farewell or press Escape to resume walking.
+  [Meet the storyteller’s audience](world.html?scene=tavern&meet=storyteller).
+  Press **Q** or tap the numbered arrow next to **Talk** to switch between nearby people. Each
+  speaker remembers your visit across district changes and reloads in this tab. In
+  `src/neighbors.js` each district and figure ID has its own role, two questions and replies,
+  greeting and return greeting. Conversations and inferred occupations are fictional, including
+  the passers added for street life. The historical notes remain separate.
+- **Voice** offers all 679 NPC lines in English and Mandarin, including clues, side quests and return visits.
+  [Try the boatman in Mandarin](world.html?scene=bridge&meet&voice=zh). Press **E** to talk.
+  Select **中文** or **English** during a conversation to hear the current line again in that language.
+  **中文** displays simplified Chinese above the English line. Choices and navigation stay in English.
+  **About this view** also has a language selector. The browser remembers the voice language and
+  mute setting independently. A link with `voice=zh` or `voice=en` previews that language without unmuting.
+  Speech is synthesized offline with Kokoro using 20 English and 8 Mandarin voices shared across
+  162 roles. Only the selected recording is fetched. Music and effects fade under speech and the
+  waveform controls jaw movement. **Replay** repeats the current recording.
+  To regenerate, install `kokoro-onnx`, Node and ffmpeg, then run
+  `python tools/make_dialogue.py kokoro-v1.0.onnx voices-v1.0.bin` with local model files.
+  For Mandarin, also install `misaki[zh]==0.9.4` and append `--mandarin`. This reads
+  `src/mandarin.js` and writes to `assets/voices/zh/`. Append `--missing` to skip existing files.
+  Run `node tools/check_audio.mjs http://127.0.0.1:8174` with Playwright and a local server to check playback.
+- **Tea on Rainbow Bridge** starts with the boatman in blue. Choose *Find the tea seller* and *Walk to tea seller*.
+  Talk to the seller in the plum robe. Buy a bowl for one of your two coins, or carry the boatman's prepaid flask
+  for free. Choose *Walk to boatman*, talk to him again and deliver it for a coin. Walking manually works too.
+  Innkeepers and street vendors also sell tea. The journal keeps purchases and the delivery in this tab.
+- **Life in the street** uses the pedestrian skeleton to turn heads and shoulders, lift a hand and offer a bowl.
+  Bridge witnesses follow the bow during the near miss. In daylight a shared wind moves shop signs, hems, reeds
+  and branches. Floating leaves, ripples along the submerged bank and the grain boat's wake follow the water.
+- **Riverbanks and tracks** in `src/landscape.js` add sloping silt, reeds and mooring timbers along the
+  river outline. Wheel tracks, grassy margins and distant groves are interpretations of the surroundings.
+  They leave the flat painting and walkable boundaries intact.
 - **Walking:** the porter goes anywhere the ground allows: up the bridge's deck between its railings, down the ramps
   and about both banks, through the gate's passage, up onto the plank bridge, along the streets, within reach of the
   scene's centre and inside the painting's edges. Rivers and the enclosed buildings and stall tables stop him (he
@@ -160,9 +262,6 @@ at Y = 0 and the land raised to Y = 110. A point (X, Y, Z) is painted at *u* = X
   follows the porter. Drag to go round (all the way), wheel or pinch to come closer. When a wall or a roof comes
   between it and the porter, it steps in front of it; inside the gate's passage it swings round to look along it, and
   the masonry is drawn see-through from inside.
-- **Sound** away from the river is a breeze with leaves stirring in it, birds in the trees, camel bells and hooves.
-  Everything runs through a compressor and make-up gain so it is clearly audible on laptop speakers; with the music
-  on, the two duck under each other a little.
 - **Buildings where the painting shows nothing:** a face of a building that the painter never saw, or saw only as the
   thing in front of it, would otherwise wear stretched paint. There the viewer draws the building itself, in the
   silk's own tones: grey tiles in courses with a dark ridge and eaves, timber posts and lintels over plaster with
@@ -176,6 +275,28 @@ for s in road willow grain bridge gate tavern end; do
   python3 tools/make_world.py life/world-$s.json source/Alongtheriver_QingMing.jpg assets/world/$s
 done
 ```
+
+After changing only the plans, placement or starting views, reuse the existing masks and textures. Run the
+following from the repository root with Python 3.10 or later, NumPy and Pillow. Changes to painted outlines
+still need the full bake above.
+
+```bash
+for s in road willow grain bridge gate tavern end; do
+  python3 tools/make_world.py --layout life/world-$s.json assets/world/$s
+done
+node tools/check_layout.mjs
+node tools/check_street.mjs
+node tools/check_skeleton.mjs
+node tools/check_boat.mjs
+```
+
+The layout test checks the baked dimensions, face data and overlapping rectangular footprints at the same
+height. The street test checks mesh data, tree roots and river placement. The skeleton test checks
+joint alignment, foot placement and load attachments through a stride. The boat test checks the rig and
+crew as the mast lowers. With the site running locally and Playwright installed, run
+`node tools/check_world.mjs http://127.0.0.1:8091` to check the seven openings, stairs, passages and bridge decks. Append `--painted` to test the cut-paper version.
+Run `node tools/check_festival.mjs http://127.0.0.1:8091` for the guided walk, audio, purchase and delivery.
+Append `--mobile` to test the speech bubble in a narrow viewport.
 
 Each spec, `life/world-<scene>.json`, is merged over `life/world-common.json` (the porter, the silk swatch, the
 strollers). It holds the region, any river's outline in world coordinates and the painted outline of open water, the

@@ -5,47 +5,138 @@
 // painter's direction the ground is the scroll exactly. Where the painting shows something that is rebuilt here (a
 // building, a boat, the bridge) or a strip it never shows (the water behind a bank), the ground is filled with the
 // painting's blank water or silk in the tone around it. The Rainbow Bridge is a designed arch whose faces are the
-// painted bridge, stretched between its curves; the porter is a cut-out that always turns to face you. The scene
+// painted bridge, stretched between its curves; the porter and the crowd walk in world space. The scene
 // opens as the painting, flat, and lifts into 3D.
 
+import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, wallPlan } from './construction.js';
+import { buildGrainBoat } from './grain-boat.js';
+import { buildStreet, companions } from './street.js';
+import { daylight, sunSlope, drawSky, buildHorizon } from './daylight.js';
+import { festival, react, windShader, riverShader } from './festival.js';
+import { catalogue,comparison } from './compare.js';
+import { journey } from './journey.js';
+import { names,residents,places } from './stories.js';
+import { seller } from './tea.js';
+import { conversations } from './conversations.js';
+import { landscape, earthShader } from './landscape.js';
+import { materials } from './materials.js';
+import { advance, begin, newMotion, stepDistance, swingLoads, turn } from './porter.js';
+import { stridePose, skinning, poseUniforms } from './skeleton.js';
+import { dialogue } from './dialogue.js';
 import { music } from './music.js';
 
 const params = new URLSearchParams(location.search);
+const PAINTED = params.has('painted'); // retain the cut-paper interpretation for comparison
+const DAYLIGHT = !PAINTED && !params.has('classic');
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still');
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
 const rad = d => d * Math.PI / 180;
 const $ = s => document.querySelector(s);
-const SCENE = /^[a-z]{1,20}$/.test(params.get('scene') || '') ? params.get('scene') : 'bridge';
-const BASE = `assets/world/${SCENE}`;
+let SCENE = /^[a-z]{1,20}$/.test(params.get('scene') || '') ? params.get('scene') : 'bridge';
+
 
 // ------------------------------------------------------------------------------------------------------- shaders
 const VS = `#version 300 es
-in vec3 aPos; in vec2 aUV; in vec3 aNrm;
+in vec3 aPos; in vec2 aUV; in vec3 aNrm; in float aPaintDepth;
 uniform mat4 uVP, uModel;
+uniform highp int uMode;
+uniform vec4 uPose;
+uniform float uWind;
+uniform vec3 uFooting; // world-space deck grade and signed foot lift for the porter
+in vec4 aSurface;
+out vec4 vSurface; out vec3 vRest;
+out vec3 vPigment;
 uniform int uLine;          // 1: an ink line, a ribbon a few px wide: aPos one end, aNrm the other, aUV.x the side
 uniform vec2 uViewport;     // half the canvas, px
 uniform float uLineW;
-out vec3 vPos; out vec2 vUV; out vec3 vNrm;
+out vec3 vPos; out vec2 vUV; out vec3 vNrm; out float vPaintDepth;
+${skinning}
+${windShader}
 void main() {
-  vec4 p = uModel * vec4(aPos, 1.);
-  vPos = p.xyz; vUV = aUV; vNrm = mat3(uModel) * aNrm;
+  vec3 local = aPos, normal=aNrm;
+  vRest=aPos; vSurface=aSurface;
+  vPigment = vec3(0.);
+  if(uMode==24) {
+    float v=aUV.y, flow=breeze(aPos.xz);
+    float fold=sin(aUV.x*61.+v*5.-uWind*3.4);
+    local.xz+=v*v*flow*(vec2(18.,7.)+aNrm.xz*6.*fold);
+    local.y+=v*v*flow*(3.+1.7*fold);
+    normal=normalize(aNrm+vec3(0.,v*flow*(.33+.21*fold),0.));
+  }
+  if (uMode == 16 || uMode == 17 || uMode == 18 || uMode==22 || uMode==23) {
+    uint c = uint(abs(aUV.x));
+    vPigment = vec3(c >> 16u, (c >> 8u) & 255u, c & 255u) / 255.;
+    float joint = abs(aUV.y), side = sign(aUV.y);
+    if (uMode==22) {
+      local.xz+=aUV.y*vec2(5.4,2.3)*breeze(aPos.xz)*(1.+.33*sin(aPos.y*.18-uWind*4.));
+    } else if (uMode==16 && uRig==1) {
+      mat4 bone=skin(joint,side,aPos.y);
+      if (aSurface.z>0.) local.y+=aSurface.w*uBlink;
+      if(joint==6.) {
+        // Jaw, lip corners and eyebrows have independent expression weights.
+        float mouth=1.-smoothstep(1.1,2.75,abs(aPos.z));
+        float jaw=(1.-smoothstep(84.7,85.09,aPos.y))*smoothstep(2.,6.,aPos.x);
+        local.y-=uExpression.x*jaw*mouth*.91;
+        local.y+=uExpression.y*smoothstep(4.,6.,aPos.x)*max(0.,1.-abs(aPos.y-90.25))*.49;
+      }
+      local=(bone*vec4(local,1.)).xyz;
+      normal=mat3(bone)*normal;
+    } else if (uMode == 17) {
+      float extent = smoothstep(170.,750.,local.y);
+      local.xz += extent * vec2(14.,6.) * breeze(local.xz)*(1.+.37*sin(local.y*.028-uWind*2.8));
+    } else if (joint == 4. || joint == 3.) {
+      vec2 pivot = joint == 4. ? vec2(0.,41.) : vec2(1.+side*12.,74.);
+      float a = joint == 4. ? -uPose.y : (side > 0. ? uPose.z : uPose.w);
+      local.xy = pivot + mat2(cos(a),sin(a),-sin(a),cos(a))*(local.xy-pivot);
+    } else if (joint > 0. && joint<=5.) {
+      float stride = side * uPose.x;
+      float weight = 1.-smoothstep(3.,joint==5.?69.:47.,aPos.y);
+      if (joint == 2.) local.x -= stride * (72.-local.y)*.32;
+      else {
+        local.x += stride*weight*(joint==5.?14.:12.);
+        if (joint == 1. && aUV.x < 0.) {
+          local.y += weight * max(side*uFooting.z,0.);
+          local.x += sin(weight*3.14159)*max(side*uFooting.z,0.)*.62;
+        } else local.y += weight*stride*stride*2.;
+      }
+    }
+  }
+  if (uMode == 16 && uRig==0 && aUV.x < 0.) {
+    float bend = smoothstep(12.,55.,local.y);
+    local.y -= (abs(aUV.y)==3. ? 1. : bend) * min(2.2,1.65*uPose.x*uPose.x);
+  }
+  vec4 p = uModel * vec4(local, 1.);
+  if (uMode == 16 && abs(aUV.y)==1. && aUV.x < 0.) {
+    p.y += dot(p.xz-uModel[3].xz,uFooting.xy)*(1.-smoothstep(6.,40.,aPos.y));
+  }
+  if(uMode==16 && uRig==1 && aUV.y==0. && aUV.x<0. && aPos.y<46.) {
+    float loose=(1.-smoothstep(28.,46.,aPos.y))*smoothstep(7.,12.,length(aPos.xz));
+    p.xz+=loose*vec2(2.8,1.2)*breeze(uModel[3].xz)*(.8+.26*sin(aPos.z*.42-uWind*4.));
+  }
+  vPaintDepth = aPaintDepth; vPos = p.xyz; vUV = aUV; vNrm = mat3(uModel) * normal;
+  if (uMode == 18) vUV = vec2(aPos.x + aPos.z*.17, aPos.y + aPos.z*.84);
+  if ((uMode == 16 || uMode == 18) && aUV.x < 0.) {
+    vPaintDepth = -1.;
+    vUV = vec2(aPos.x + aPos.z*.77, aPos.y + aPos.z*.13);
+  }
   vec4 c = uVP * p;
   if (uLine == 1) {
     vec4 c1 = uVP * (uModel * vec4(aNrm, 1.));
     vec2 a = c.xy / c.w * uViewport, b = c1.xy / c1.w * uViewport;
     vec2 d = normalize(b - a + vec2(1e-4, 0.));
     c.xy += vec2(-d.y, d.x) * aUV.x * uLineW / uViewport * c.w;
-    c.z -= .0008 * c.w;                 // just in front of the surface it outlines
+    c.z -= .00012 * c.w;                 // just in front of the surface it outlines
   }
-  gl_Position = c;
+  gl_Position = uMode==19 ? vec4(aUV*vec2(2.,-2.)+vec2(-1.,1.),1.,1.) : c;
 }`;
 
 const FS = `#version 300 es
 precision highp float;
-in vec3 vPos; in vec2 vUV; in vec3 vNrm;
-uniform int uMode;        // 0 river, 1 bank, 2 revetment, 3 textured mesh, 4 cut-out, 5 soft shadow, 6 marker, 7 flat colour,
+in vec3 vPigment;
+in vec3 vPos; in vec2 vUV; in vec3 vNrm; in float vPaintDepth;
+uniform highp int uMode;        // 0 river, 1 bank, 2 revetment, 3 textured mesh, 4 cut-out, 5 soft shadow, 6 marker, 7 flat colour,
                           // 8 the painting, flat, 9 painted surface (vUV holds the painting px it shows), 10 painted post
 uniform vec3 uMap;        // a, s, c
 uniform vec4 uRegion;     // the painting px the paint texture covers
@@ -53,9 +144,13 @@ uniform sampler2D uPaint, uMasks, uTone, uSilk, uWater, uTex, uPaint2;   // the 
 uniform vec2 uSilkSize, uWaterSize;
 uniform vec3 uEye, uHome; // the camera; the direction back toward the painter's own view
 uniform vec3 uMist;
+uniform highp sampler2DShadow uSun, uMoving;
+uniform mat4 uSunVP;
+uniform float uLift;
 uniform vec4 uFog;        // distance fog start, end; fade round the scene's centre, start, end
 uniform vec2 uCenter;
 uniform float uTime, uAlpha, uShade;
+uniform vec4 uHull; // bow and longitudinal axis in the water plane
 uniform vec4 uColor;
 uniform sampler2D uRefl;  // the scene mirrored in the water's plane, at half size
 uniform float uReflK;
@@ -74,6 +169,11 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return v / .9375; }
 
+${materials}
+${daylight}
+${earthShader}
+${riverShader}
+uniform float uSurge;
 vec2 painted(vec3 p) { return vec2(p.x + uMap.x * p.z, uMap.z - uMap.y * p.z - p.y); }
 vec2 inRegion(vec2 q) { return (q - uRegion.xy) / (uRegion.zw - uRegion.xy); }
 vec3 paintAt(vec2 uv) {             // both halves sampled, so mip levels stay right across the seam
@@ -100,7 +200,7 @@ vec3 archAt(vec3 p, vec3 N, vec3 silk) {
     if (uArch == 3) return mix(silk * vec3(.62, .58, .53), ink, max(grid(p.x, 18., 1.3), grid(p.z, 9., 1.3)) * .4);
     return mix(timber * .62, ink, max(grid(p.x + p.z * .3, 11., 3.5), grid(p.z - p.x * .3, 11., 3.5)) * .5);
   }
-  if (abs(N.y) > .3) {                                // a roof
+  if (abs(N.y) > (uArch == 3 ? .9 : .3)) {                                // a roof
     vec3 ds = normalize(vec3(0., -1., 0.) + N * N.y + vec3(1e-4, 0., 0.)), ac = normalize(cross(N, ds));
     float a = dot(p, ac), b = dot(p, ds);
     if (uArch == 3) return mix(silk * vec3(.82, .78, .72), ink, max(grid(p.x, 26., 1.4), grid(p.z, 26., 1.4)) * .35);   // paving
@@ -151,11 +251,112 @@ float light(vec3 n) {                 // a soft wash: faces turned from the ligh
 float fogf() {
   return max(smoothstep(uFog.x, uFog.y, length(uEye - vPos)), smoothstep(uFog.z, uFog.w, length(vPos.xz - uCenter)));
 }
-vec3 mist(vec3 col, float a) { return mix(col, uMist * a, fogf()); }
+// Filter a fixed sun view of the architecture. The moving figures and boats
+// still cast their own contact shadows, but pass through the buildings' shade.
+float sunlight() {
+  vec3 t = (uSunVP * vec4(vPos, 1.)).xyz * .5 + .5;
+  float edge = max(abs(t.x-.5), abs(t.y-.5));
+  if (edge >= .5) return 1.;
+  t.z -= .0035;
+  // LINEAR comparison filtering combines four neighbouring depth tests.
+  float lit = texture(uSun, t);
+  if (uDay>0.) {
+    // Four bilinear comparisons, with a small bias on steep surfaces.
+    vec2 px = vec2(.64,.33)/vec2(textureSize(uSun,0));
+    vec2 py = vec2(-px.y,px.x);
+    t.z -= .002*(1.-clamp(abs(vNrm.y),0.,1.));
+    lit = .25*(texture(uSun,t+vec3(px,0))+texture(uSun,t-vec3(px,0))+
+               texture(uSun,t+vec3(py,0))+texture(uSun,t-vec3(py,0)));
+  }
+  if (uMode != 16) {
+    float moving = texture(uMoving,t);
+    if (uDay>0.) {
+      vec2 dx = vec2(.72,0.)/vec2(textureSize(uMoving,0));
+      moving = (moving*2.+texture(uMoving,t+vec3(dx,0.))+texture(uMoving,t-vec3(dx,0.))+
+                texture(uMoving,t+vec3(dx.yx,0.))+texture(uMoving,t-vec3(dx.yx,0.)))/6.;
+    }
+    lit = min(lit,moving);
+  }
+  return mix(lit, 1., smoothstep(.46,.5,edge));
+}
+vec3 mist(vec3 col, float a) {
+  float sun = uLift > .01 ? sunlight() : 1.;
+  vec3 shadow = mix(vec3(.68,.7,.75), vec3(1.), sun);
+  vec3 lit = col * mix(vec3(1.), shadow * vec3(1.11,1.13,1.16), uLift);
+  vec3 original = mix(lit, uMist * a, fogf());
+  if (uDay<=0.) return original;
+  vec3 ray = vPos-uEye;
+  float d = length(ray);
+  vec3 air = horizon(ray/d);
+  float haze = max(fogf(),1.-exp(-.000091*max(0.,d-310.)));
+  if (uMode<=2) haze=max(haze,smoothstep(2070.,3530.,length(vPos.xz-uCenter)));
+  if(uMode==23) {
+    // Soften distant architecture and keep it behind the camera on zoom-out.
+    if(dot(ray.xz,vPos.xz-uCenter)<0.) discard;
+    haze=max(haze,.32+.43*smoothstep(350.,2650.,d));
+    if(vUV.y>5.5) {
+      vec3 N=normalize(vNrm);
+      vec2 uv=vec2(vPos.x+.72*vPos.z,vPos.y-.39*vPos.z);
+      float dab=.63*noise(uv*vec2(.074,.12))+.37*noise(uv*.22);
+      float edge=abs(dot(N,ray/d));
+      if(dab+.42*edge<.51) discard;
+      float wash=fbm(uv*.025);
+      col=vPigment*(.46+.16*N.y+.47*wash+.52*dab);
+      return mix(col,air,haze);
+    }
+  }
+  return mix(original,mix(daylightAt(col,sun),air*a,haze),uDay);
+}
 
 void main() {
   vec3 col; float a = 1.;
-  if (uMode <= 2) {
+  if (uMode==20) {
+    vec3 ray=vPos-uEye;
+    // At long zoom the camera can back through a distant grove.
+    if (dot(ray.xz,vPos.xz-uCenter)<0.) discard;
+    float distanceToEye=length(ray);
+    float h=vPos.y-uShade;
+    float strength=uDay*(.03+.37*smoothstep(0.,275.,h))*(1.-.42*vUV.y);
+    strength*=smoothstep(650.,1770.,distanceToEye)*(1.-smoothstep(5800.,8600.,distanceToEye));
+    vec3 haze=mix(uMist,horizon(ray/distanceToEye),uDay);
+    // Fade the skyline into the air at its base and retain a little of
+    // the silk's broken colour in the groups of trees.
+    float wash=.89+.21*noise(vPos.xy*.04+vPos.z*.031);
+    fragColor=vec4(mix(haze,vec3(.175,.281,.313),strength*vUV.x*wash),1.);
+    return;
+  }
+  if (uMode==19) {
+    fragColor=vec4(mix(uMist,sky(normalize(vPos)),uDay),1.);
+    return;
+  }
+  if(uMode==24) {
+    vec2 uv=vUV;
+    if(dot(vNrm,uEye-vPos)<0.) uv.x=(2.*floor(uv.x*3.)+1.)/3.-uv.x;
+    float weave=.93+.11*noise(uv*vec2(390.,245.));
+    col=texture(uTex,uv).rgb*weave;
+  } else if(uMode==27) {
+    // Steam rises from the bowl in two thin curling strands.
+    float h=1.-vUV.y;
+    float x=vUV.x-.5-.15*h*sin(9.*h-uTime*2.7);
+    float w=.025+.071*h;
+    float veil=exp(-pow(abs(x+.105)/w,2.))+exp(-pow(abs(x-.086+.08*sin(h*13.-uTime*3.))/w,2.));
+    float alpha=.46*veil*vUV.y*smoothstep(0.,.12,h);
+    fragColor=vec4(vec3(1.,.95,.82)*alpha,alpha);
+    return;
+  } else if(uMode==25) {
+    vec3 ripple=wetEdge();
+    float alpha=ripple.x*uAlpha*(1.-fogf());
+    fragColor=vec4(mix(vec3(.27,.39,.32),vec3(.94,.85,.64),ripple.y)*alpha,alpha);
+    return;
+  } else if(uMode==26) {
+    vec2 p=vUV*2.-1.;
+    float vein=p.y-.22*sin(p.x*3.14);
+    if(abs(vein)>.78*(1.-p.x*p.x)) discard;
+    col=mix(vec3(.49,.42,.12),vec3(.85,.64,.24),smoothstep(-.1,.06,vein));
+    col*=1.-.37*(1.-smoothstep(.01,.087,abs(vein)));
+  } else if (uMode==21) {
+    col=bankFace();
+  } else if (uMode <= 2) {
     vec2 q = painted(vPos);
     float n = 0.;
     if (uMode == 0) {                 // the painted water lines sway a little
@@ -173,17 +374,32 @@ void main() {
       vec3 fill = weave(uWater, q, uWaterSize) * tone(uv, 0.);
       col = mix(fill, paint, m.r);
       col *= 1. + .03 * sin(q.x * .05 - uTime * 1.6 + n * 9.);
-      if (uReflK > 0.) {                // what stands over the water, mirrored in it and broken up by the ripples
+      if (uDay>0.) col = mix(col,riverLight(col,n),uDay);
+      else if (uReflK > 0.) {                // what stands over the water, mirrored in it and broken up by the ripples
         vec2 su = gl_FragCoord.xy / (uViewport * 2.);
         su += vec2(sin(q.y * .045 + uTime * 1.3 + n * 4.) * .004, sin(q.x * .02 + uTime * .9) * .0015);
         vec4 r = texture(uRefl, su);
         col = mix(col, mix(col, r.rgb / max(r.a, 1e-3), .75), r.a * uReflK);
       }
+      // Short bands of broken wash follow the moving waterline.
+      if (uHull.z != 0.) {
+        col=mix(col,boatWake(col,vPos.xz,uSurge),uDay);
+        vec2 d = vPos.xz-uHull.xy;
+        float x = dot(d,uHull.zw), z = abs(dot(d,vec2(-uHull.w,uHull.z)));
+        if (x > -45. && x < 885. && z < 200.) {
+          float f = clamp(x/790.,0.,1.);
+          float width = 43.+52.*pow(max(0.,sin(f*3.14159)),.57)+9.*f;
+          float r = length(vec2(x-f*790., max(0.,z-width)));
+          float crest = sin(.54*r + 1.8*sin(.044*x+uTime) + n*9. - uTime*2.);
+          float edge = (1.-smoothstep(1.,46.,r))*smoothstep(.0,5.,r);
+          col = mix(col,vec3(.92,.8,.56),.48*edge*smoothstep(.58,1.,crest));
+        }
+      }
     } else if (uMode == 1) {
       vec3 fill = weave(uSilk, q, uSilkSize) * tone(uv, 1.);
       // things standing up that are only painted on the ground fade, seen from far round the side
       float side = 1. - smoothstep(.78, .95, dot(normalize(uEye - vPos), uHome));
-      col = mix(fill, paint, m.g * (1. - side * (.45 + .5 * m.a)));
+      col = mix(fill, paint, m.g * (1. - side * (.45 + .5 * m.a)) * (1. - .53 * uLift * m.a));
     } else {
       // the revetment: as painted where the painter could see it, timber where he could not
       vec3 base = tone(uv, 1.) * (.8 + .1 * fbm(vUV * vec2(.01, .05)));
@@ -195,12 +411,38 @@ void main() {
       timber = mix(timber, vec3(.3, .24, .18), max(plank * .3, post * .38));
       float seen = smoothstep(.1, .45, dot(normalize(vNrm), uHome));
       col = mix(timber, mix(weave(uSilk, q, uSilkSize) * tone(uv, 1.), paint, m.g), seen * float(inside));
+      if (uDay>0.) {
+        float row=floor(vPos.y/19.);
+        float joint=grid(vPos.y,19.,1.2);
+        float pile=grid(vUV.x,112.,11.);
+        float fibres=noise(vUV*vec2(.032,.54));
+        float varied=noise(vec2(floor(vUV.x/224.),row));
+        vec3 oak=vec3(.494,.37,.245)*(.84+.27*fibres+.17*varied);
+        oak*=1.-.55*joint;
+        oak=mix(oak,vec3(.337,.23,.149)*(.76+.36*noise(vUV*vec2(.55,.05))),pile);
+        oak*=1.-.46*wet;
+        col=mix(col,oak,uDay*.82);
+      }
     }
-    col = mix(col, uMist, beyond * .92);
+    col = mix(col,uMist,beyond*.92*(1.-uDay));
+    if (uMode==1 && uDay>0.) {
+      col=mix(col,earth(col),uDay);
+    }
   } else if (uMode == 3) {
     vec4 c = texture(uTex, vUV);
     if (c.a < .5) discard;
     col = c.rgb / max(c.a, 1e-3) * uShade * light(vNrm);
+    if (uDay>0. && vNrm.y>.5) {
+      // Bridge planks are laid across the arch. UV.x is measured along
+      // the curve so the joins follow it over the full span.
+      float x = vUV.x*512., board = floor(x/18.);
+      float grain = noise(vec2(x*.76,vUV.y*9.));
+      float join = grid(x,18.,.94);
+      float bevel = grid(x-1.05,18.,.72);
+      float peg = grid(x-8.,18.,1.8)*grid(vUV.y*240.+14.,60.,2.);
+      float patina = .89+.13*hash(vec2(board,17.))+.13*grain;
+      col *= mix(vec3(1.),vec3(1.03,.958,.846)*(patina-.4*join+.17*bevel-.38*peg),uDay);
+    }
   } else if (uMode == 4) {
     vec4 c = texture(uTex, vUV);
     if (c.a < .01) discard;
@@ -233,6 +475,45 @@ void main() {
     return;
   } else if (uMode == 7) {
     col = uColor.rgb * (.82 + .18 * clamp(dot(normalize(vNrm), normalize(vec3(.3, 1., -.4))), 0., 1.));
+  } else if (uMode == 16 || uMode == 17 || uMode == 18 || uMode==22 || uMode==23) {
+    // Ordered coverage keeps depth writes and reflections correct as a route loops.
+    if (uAlpha < 1. && fract(dot(gl_FragCoord.xy,vec2(.754878,.56984))) > uAlpha) discard;
+    vec3 N = vNrm/max(length(vNrm),.0001);
+    float sun = dot(N, normalize(vec3(.35,.8,-.55)));
+    float edge = abs(dot(N,normalize(uEye-vPos)));
+    float grain = noise(painted(vPos)*.48);
+    col = vPigment * mix(.80 + .28*max(sun,0.) + .12*grain,.94+.1*grain,uDay) * (.80+.20*smoothstep(.0,.38,edge));
+    if (vPaintDepth < 0.) {
+      // Cloth and faces use soft skylight and warm ground bounce. Fine
+      // surface variation stays attached to the figure while walking.
+      float diffuse = smoothstep(-.45,1.,sun);
+      float fibres = noise(vUV*8.3) - .5;
+      vec3 H = normalize(normalize(vec3(.35,.8,-.55))+normalize(uEye-vPos));
+      float sheen = pow(max(dot(H,N),0.),22.);
+      col = vPigment * (vec3(.63,.58,.552) + .596*diffuse + .102*N.y + .089*fibres)
+          + vec3(.067,.047,.034)*sheen + .036*pow(1.-min(edge,1.),3.);
+      col = mix(col,vPigment*(1.01+.048*fibres),uDay);
+      if (vSurface.z>3.5 && vSurface.z<4.5) {
+        vec2 st=vSurface.xy;
+        float d=length(st), aa=clamp(fwidth(d)*.5,.012,.17);
+        float iris=1.-smoothstep(.433-aa,.433+aa,d);
+        vec3 brown=mix(vec3(.069,.042,.036),vec3(.286,.156,.069),
+          smoothstep(.15,.26,d)*(1.-smoothstep(.27,.395,d)));
+        col=mix(col*.77,brown,iris);
+        float catchlight=1.-smoothstep(.055,.098+aa,length(st-vec2(-.106,.099)));
+        col+=vec3(.61,.57,.53)*catchlight;
+      }
+    } else if (uMode == 18) {
+      float streaks = noise(vUV*vec2(.045,1.35));
+      col *= (.9 + .18*streaks) * (.63+.37*smoothstep(0.,36.,vPos.y));
+    }
+  } else if (uMode == 15) {          // built timbers: silk, grain along the beam and a wash of ink
+    vec3 N = normalize(vNrm);
+    vec2 q = painted(vPos);
+    vec3 base = weave(uSilk, q, uSilkSize) * tone(inRegion(q), 1.);
+    float grain = noise(vec2(vUV.y * .026, dot(vPos, vec3(.19, .27, .13))));
+    float sun = max(0., dot(N, normalize(vec3(.35, .8, -.55))));
+    col = base * vec3(1.05, .94, .81) * vUV.x * mix(.78+.44*sun+.15*grain,.91+.21*grain,uDay);
   } else if (uMode == 10) {          // a post: the painting along it, darkened toward timber
     vec3 p = paintAt(inRegion(vUV));
     col = mix(p * .9, uColor.rgb, .18) * light(vNrm);
@@ -250,17 +531,21 @@ void main() {
       // building as drawn above where the painting is blank or shows something else; on a face the painter never saw,
       // a roof mostly wears its opposite slope, mirrored, a wall only a little of its opposite wall
       float busy = beyondPx > 0. ? 0. : texture(uMasks, uv).a, seen = step(.02, dot(N, uHome));
-      vec4 D = texture(uDepth, seen > .5 ? inRegion(painted(vPos)) : uv);
+      // Visibility belongs to the painted trace, independent of the fitted floor plan.
+      vec4 D = texture(uDepth, uv);
       float stored = D.r * 65280. + D.g * 255.;
-      float front = stored < .5 ? 1. : step(mix(uDepthRange.x, uDepthRange.y, (stored - 1.) / 65534.) - 9., dot(vPos, uHome));
+      float front = stored < .5 ? 1. : step(mix(uDepthRange.x, uDepthRange.y, (stored - 1.) / 65534.) - 9., vPaintDepth);
       float k = clamp(busy * 1.35 - .1, 0., .95) * (seen > .5 ? front : abs(N.y) > .3 ? .75 : .25) * (1. - .7 * D.b) * step(-.5, N.y);
+      // Keep the tile courses continuous through occluded patches and avoid projecting trees onto masonry.
+      if (uArch == 3) k *= .32;
+      else if (N.y > .3 && uArch <= 2) k *= .42;
       col = mix(archAt(vPos, N, silk), col, k);
       col *= uShade * (.74 + .3 * clamp(dot(N, normalize(vec3(.35, .8, -.55))) * .5 + .5, 0., 1.));
     } else col *= uShade * light(vNrm) * (1. - .14 * (1. - smoothstep(0., 16., vPos.y)));
-    col = mix(col, uMist, smoothstep(0., 160., beyondPx) * .92);              // then mist, as the ground does there
+    // An unseen roof still has solid tiles, even if its source UV is beyond the silk.
+    if (uArch == 0) col = mix(col, uMist, smoothstep(0., 160., beyondPx) * .92);
   } else {
     vec2 q = painted(vPos), uv = inRegion(q);
-    if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) discard;
     // its edges, and the scan's pale top edge, melt into the mist round it
     vec2 e = min(q - uRegion.xy - vec2(0., 24.), uRegion.zw - q);
     float k = smoothstep(0., 120., min(e.x, e.y));
@@ -274,20 +559,33 @@ void main() {
 function createGL(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: params.has('shot') });
   if (!gl) throw new Error('WebGL2 is not available in this browser');
+  // Keep the context, main shader and reusable quad across district boundaries.
+  let resources=[];
+  function own(kind,object) {
+    resources.push(()=>gl['delete'+kind](object));
+    return object;
+  }
+  function release() {
+    for(const dispose of resources) dispose();
+    resources=[]; bm=null; cap=0; bv=null; movingPass=null;
+    gl.activeTexture(gl.TEXTURE0);
+  }
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
-  gl.bindAttribLocation(prog, 0, 'aPos'); gl.bindAttribLocation(prog, 1, 'aUV'); gl.bindAttribLocation(prog, 2, 'aNrm');
+  gl.bindAttribLocation(prog, 4, 'aSurface');
+  gl.bindAttribLocation(prog, 0, 'aPos'); gl.bindAttribLocation(prog, 1, 'aUV'); gl.bindAttribLocation(prog, 2, 'aNrm'); gl.bindAttribLocation(prog, 3, 'aPaintDepth');
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
+  const setRig=poseUniforms(gl,prog);
   const U = {};
   for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(prog, i); U[a.name] = gl.getUniformLocation(prog, a.name); }
-  ['uPaint', 'uMasks', 'uTone', 'uSilk', 'uWater', 'uTex', 'uPaint2', 'uRefl', 'uDepth'].forEach((k, i) => gl.uniform1i(U[k], i));
+  ['uPaint', 'uMasks', 'uTone', 'uSilk', 'uWater', 'uTex', 'uPaint2', 'uRefl', 'uDepth', 'uSun', 'uMoving', 'uSkyDepth', 'uWood', 'uStone', 'uTile', 'uLinen'].forEach((k, i) => gl.uniform1i(U[k], i));
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   function texture(bmp, { mip = true, repeat = false, nearest = false } = {}) {
-    const t = gl.createTexture(), wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    const t = own('Texture',gl.createTexture()), wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
@@ -300,15 +598,32 @@ function createGL(canvas) {
     return t;
   }
   // a mesh: interleaved x y z u v nx ny nz, and triangle indices
-  function mesh(verts, idx, dynamic = false) {
-    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  function mesh(verts, idx, dynamic = false, painted = false, surface = null) {
+    const vao = own('VertexArray',gl.createVertexArray()); gl.bindVertexArray(vao);
+    const vb = own('Buffer',gl.createBuffer()); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
-    for (const [loc, n, off] of [[0, 3, 0], [1, 2, 12], [2, 3, 20]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 32, off); }
-    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    const attrs = [[0, 3, 0], [1, 2, 12], [2, 3, 20]];
+    if (painted) attrs.push([3, 1, 32]);
+    for (const [loc, n, off] of attrs) {
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, painted ? 36 : 32, off);
+    }
+    if (surface?.length) {
+      const buffer=own('Buffer',gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      const values=new Float32Array(verts.length/2);
+      values.set(surface);
+      gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4,4,gl.FLOAT,false,0,0);
+    }
+    const ib = own('Buffer',gl.createBuffer()); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
     return { vao, vb, n: idx.length };
+  }
+  function update(m,vertices) {
+    gl.bindBuffer(gl.ARRAY_BUFFER,m.vb);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,new Float32Array(vertices));
   }
   const I4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   function draw(m, o = {}) {
@@ -343,14 +658,98 @@ function createGL(canvas) {
     }
     return mesh(v, idx);
   }
+  let movingPass;
+  // Static orthographic shadow projections with height as the depth axis.
+  function bakeSun(meshes, [cx, cz], radius) {
+    const size = 2048;
+    function projection(dx,dz) {
+      return new Float32Array([
+        1/radius, 0, 0, 0, -dx/radius, -dz/radius, -1/800, 0,
+        0, 1/radius, 0, 0, -cx/radius, -cz/radius, .9, 1,
+      ]);
+    }
+    const vp = projection(...(DAYLIGHT ? sunSlope : [.4375,-.6875]));
+    function depthTarget(unit,resolution) {
+      const depth = own('Texture',gl.createTexture()), fb = own('Framebuffer',gl.createFramebuffer());
+      gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, depth);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT16, resolution, resolution);
+      for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, key, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+      gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+      gl.viewport(0, 0, resolution, resolution);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      return fb;
+    }
+    const fb = depthTarget(gl.TEXTURE9,size);
+    const pass = own('Program',gl.createProgram());
+    // Reuse the vertex poses for the moving silhouettes, without the colour fragment shader.
+    const vs = sh(gl.VERTEX_SHADER, VS);
+    gl.bindAttribLocation(pass,0,'aPos'); gl.bindAttribLocation(pass,1,'aUV');
+    gl.bindAttribLocation(pass,2,'aNrm');
+    const fs = sh(gl.FRAGMENT_SHADER, `#version 300 es
+      void main() {}`);
+    gl.attachShader(pass, vs); gl.attachShader(pass, fs); gl.linkProgram(pass);
+    if (!gl.getProgramParameter(pass, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pass));
+    const loc = name => gl.getUniformLocation(pass,name);
+    const poseShadow=poseUniforms(gl,pass);
+    const foot=loc('uFooting');
+    const model = loc('uModel'), pose = loc('uPose');
+    gl.useProgram(pass);
+    const lightVP = loc('uVP');
+    gl.uniformMatrix4fv(model,false,I4);
+    const cast = matrix => {
+      gl.uniformMatrix4fv(lightVP,false,matrix);
+      for (const m of meshes) if (m) {
+        gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0);
+      }
+    };
+    cast(vp);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
+    // Four sky directions share one atlas and are only drawn at startup.
+    const atlas = depthTarget(gl.TEXTURE11,DAYLIGHT ? size : 1);
+    if (DAYLIGHT) {
+      for (const [i,dir] of [[1,0],[-1,0],[0,1],[0,-1]].entries()) {
+        gl.viewport(i%2*size/2,Math.floor(i/2)*size/2,size/2,size/2);
+        cast(projection(...dir));
+      }
+      gl.uniformMatrix4fv(lightVP,false,vp);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(atlas);
+    const resolution = PAINTED ? 1 : 1024;
+    const moving = depthTarget(gl.TEXTURE10,resolution);
+    gl.uniform1i(loc('uMode'),16);
+    movingPass = actors => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER,moving);
+      gl.viewport(0,0,resolution,resolution);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(pass);
+      for (const a of actors) {
+        if (a.alpha < .45) continue;
+        poseShadow(a);
+        gl.uniform3fv(foot,a.footing || [0,0,0]);
+        gl.uniformMatrix4fv(model,false,a.matrix);
+        gl.uniform4fv(pose,a.pose);
+        gl.bindVertexArray(a.shadow.vao);
+        gl.drawElements(gl.TRIANGLES,a.shadow.n,gl.UNSIGNED_INT,0);
+      }
+      gl.useProgram(prog);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    };
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    gl.useProgram(prog); gl.uniformMatrix4fv(U.uSunVP, false, vp);
+    gl.uniform3f(U.uSkyMap,cx,cz,1/radius);
+    gl.deleteShader(vs); gl.deleteShader(fs);
+  }
   // an offscreen picture (the reflection), with its own depth
   function target(w, h, old) {
     if (old) { gl.deleteTexture(old.t); gl.deleteRenderbuffer(old.rb); gl.deleteFramebuffer(old.fb); }
-    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);   // its own unit
+    const t = own('Texture',gl.createTexture()); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);   // its own unit
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
-    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    const rb = own('Renderbuffer',gl.createRenderbuffer()); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    const fb = own('Framebuffer',gl.createFramebuffer()); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -364,7 +763,8 @@ function createGL(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER, quadMesh.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, quadVerts);
     draw(quadMesh, { mode: 4, ...o });
   }
-  return { gl, U, texture, mesh, draw, quad, batch, lines, target };
+  resources=[]; // quadMesh belongs to the whole session
+  return { release, gl, U, setRig, texture, mesh, update, bakeSun, movingSun: actors => movingPass(actors), draw, quad, batch, lines, target };
 }
 
 // ------------------------------------------------------------------------------------------------------ matrices
@@ -413,7 +813,7 @@ function triangulate(pts) {
   return out;
 }
 
-let S, G, tex = {}, world;
+let S, G, tex = {}, world, chat, trip, speech, changing=false;
 
 function buildWorld() {
   const B = S.bank, riv = S.river, X0 = S.region[0] - 4400, X1 = S.region[2] + 4200;
@@ -440,20 +840,25 @@ function buildWorld() {
       wi.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); run += l;
     }
   }
-  return { water, banks, walls: G.mesh(wv, wi), ...buildStanding() };
+  return { water, banks, edges:[south,north], walls: G.mesh(wv, wi), ...buildStanding() };
 }
 // what stands on the ground: the bridge, boats, buildings and stalls, their shadows, and the painting laid flat
 function buildStanding() {
+  const frame = timberFrame();
   const bridge = S.bridge ? buildBridge() : null;
-  const boat = S.boat ? buildBoat(S.boat) : null;
+  if (bridge) frameBridge(bridge.sh, frame.beam);
+  const boat = S.boat ? (PAINTED ? buildBoat(S.boat) : buildGrainBoat(G,S.boat,S.map,DAYLIGHT)) : null;
   const boats = (S.boats || []).map((Bt, i) => ({ ...buildBoat(Bt), spec: Bt, phase: i * 2.1 + 1 }));
   // houses, sheds, awnings, umbrellas: painted meshes from the bake, and their plain timbers
-  const models = (S.models || []).map(Md => {
+  const dressed = (S.models || []).map(m => dressModel(m, frame.beam));
+  const stair = gateStair(S.models || [], frame.beam);
+  const timbers = frame.indices.length ? G.mesh(frame.vertices, frame.indices,false,false,frame.surface) : null;
+  const models = dressed.map(Md => {
     const n = Md.pos.length / 3, v = [];
-    for (let i = 0; i < n; i++) v.push(Md.pos[i * 3], Md.pos[i * 3 + 1], Md.pos[i * 3 + 2], Md.uv[i * 2], Md.uv[i * 2 + 1], Md.nrm[i * 3], Md.nrm[i * 3 + 1], Md.nrm[i * 3 + 2]);
+    for (let i = 0; i < n; i++) v.push(Md.pos[i * 3], Md.pos[i * 3 + 1], Md.pos[i * 3 + 2], Md.uv[i * 2], Md.uv[i * 2 + 1], Md.nrm[i * 3], Md.nrm[i * 3 + 1], Md.nrm[i * 3 + 2], Md.paintDepth[i]);
     const style = { house: 1, shop: 2, brick: 3, thatch: 4, mat: 5, boards: 6 }[Md.arch?.style] || 0;
-    const out = { id: Md.id, shade: Md.shade, mesh: n ? G.mesh(v, Md.idx) : null, cull: !!Md.cull, arch: style, archY: Md.arch ? [...Md.arch.y, Md.arch.bay] : [0, 0, 0, 80] };
-    if (Md.plain) {
+    const out = { id: Md.id, shade: Md.shade, mesh: n ? G.mesh(v, Md.idx, false, true) : null, cull: !!Md.cull, arch: style, archY: Md.arch ? [...Md.arch.y, Md.arch.bay] : [0, 0, 0, 80] };
+    if (Md.plain && Md.id !== 'plank-bridge') {
       const P = Md.plain, m = P.pos.length / 3, w = [];
       for (let i = 0; i < m; i++) w.push(P.pos[i * 3], P.pos[i * 3 + 1], P.pos[i * 3 + 2], P.uv[i * 2], P.uv[i * 2 + 1], P.nrm[i * 3], P.nrm[i * 3 + 1], P.nrm[i * 3 + 2]);
       out.plain = G.mesh(w, P.idx); out.color = [...P.color, 1];
@@ -461,11 +866,11 @@ function buildStanding() {
     return out;
   });
   const modelSegs = [];
-  for (const Md of S.models || []) for (let i = 0; i + 6 <= (Md.edges || []).length; i += 6) modelSegs.push([Md.edges.slice(i, i + 3), Md.edges.slice(i + 3, i + 6)]);
+  for (const Md of dressed) for (let i = 0; i + 6 <= (Md.edges || []).length; i += 6) modelSegs.push([Md.edges.slice(i, i + 3), Md.edges.slice(i + 3, i + 6)]);
   const modelLines = modelSegs.length ? G.lines(modelSegs) : null;
   // the soft shadows under them: a footprint grown past its edges, or a disc under an umbrella
   const boxShades = [], discShades = [];
-  for (const Md of S.models || []) {
+  for (const Md of dressed) {
     const f = Md.foot; if (!f) continue;
     const y = f.y + .7;
     if (f.kind === 'disc') { const [cx, cz] = f.c, r = f.r * 1.05; discShades.push({ corners: [[cx - r, y, cz - r], [cx + r, y, cz - r], [cx - r, y, cz + r], [cx + r, y, cz + r]] }); continue; }
@@ -476,16 +881,24 @@ function buildStanding() {
   }
   // the painting, lying on the water: what the scene opens on, and fades from
   const R = S.region, { a, s, c } = S.map, ground = (u, v) => { const z = (c - v) / s; return [u - a * z, 0, z]; };
-  const sheet = G.mesh([ground(R[0], R[1]), ground(R[2], R[1]), ground(R[0], R[3]), ground(R[2], R[3])].flatMap(p => [...p, 0, 0, 0, 1, 0]), [0, 2, 1, 1, 2, 3]);
+  // Carry the sheet's mist beyond the scan so roofs cannot peek through the margins while flat.
+  const pad = 2200;
+  const sheet = G.mesh([ground(R[0]-pad, R[1]-pad), ground(R[2]+pad, R[1]-pad),
+    ground(R[0]-pad, R[3]+pad), ground(R[2]+pad, R[3]+pad)].flatMap(p => [...p, 0, 0, 0, 1, 0]), [0, 2, 1, 1, 2, 3]);
   // what the camera keeps out of: every building's footprint up to its roof, and a gate's masonry round its passage
   const solids = [];
   for (const Md of S.models || []) {
     if (Md.solids) { for (const s of Md.solids) solids.push({ pts: s.pts, lo: s.y[0], hi: s.y[1], cull: true, axis: s.axis }); continue; }   // masonry: see-through from inside
     if (Md.foot?.kind !== 'box' || !Md.pos.length || !['house', 'traced'].includes(Md.kind)) continue;
     let hi = -1e9; for (let i = 1; i < Md.pos.length; i += 3) hi = Math.max(hi, Md.pos[i]);
-    solids.push({ pts: Md.foot.pts, lo: Md.foot.y, hi });
+    const eave = Md.arch.y[1];
+    if (!Md.open) solids.push({ pts: wallPlan(Md), lo: Md.foot.y, hi: eave });
+    // The roof can project beyond the wall or cover an entirely open shed.
+    const roof = Md.kind === 'traced' ? [0,1,4,5].map(i => [Md.pos[3*i], Md.pos[3*i+2]]) : Md.foot.pts;
+    solids.push({ pts: roof, lo: eave-16, hi });
   }
-  return { bridge, boat, boats, models, sheet, modelLines, boxShades, discShades, solids };
+  const street = PAINTED ? null : buildStreet(S, SCENE, G, mulberry(112));
+  return { street, bridge, boat, boats, models, sheet, stair, timbers, modelLines, boxShades, discShades, solids };
 }
 
 // the bridge: an arch between two feet on the river's edge. Stations run along the chord from the south foot; the
@@ -516,20 +929,23 @@ function buildBridge() {
   };
   const fn = [n[0], 0, n[1]], bn = [-n[0], 0, -n[1]];
   const faceRows = off => ss.map(s => {
-    const y0 = soffit(s), y1 = deck(s) + rail, u = s / face[0];
+    const y0 = soffit(s), y1 = deck(s), u = s / face[0];
     return [[at(s, off, y0), [u, (Hh - y0) / Hh], off ? bn : fn], [at(s, off, y1), [u, (Hh - y1) / Hh], off ? bn : fn]];
   });
   const front = strip(faceRows(0)), back = strip(faceRows(W));
-  const deckTop = strip(ss.map((s, k) => [[at(s, 0, deck(s)), [dLen[k] / 512, 0], [0, 1, 0]], [at(s, W, deck(s)), [dLen[k] / 512, 1], [0, 1, 0]]]));
+  const deckTop = strip(ss.map((s, k) => {
+    const slope = DAYLIGHT ? (deck(s+1)-deck(s-1))*.5 : 0;
+    const normal = [-slope*sh.b[0],1,-slope*sh.b[1]].map(v=>v/Math.hypot(1,slope));
+    return [[at(s,0,deck(s)),[dLen[k]/512,0],normal],[at(s,W,deck(s)),[dLen[k]/512,1],normal]];
+  }));
   const under = strip(ss.map((s, k) => [[at(s, 0, soffit(s)), [sLen[k] / sTot, 0], [0, -1, 0]], [at(s, W, soffit(s)), [sLen[k] / sTot, 1], [0, -1, 0]]]));
-  const cap = off => strip(ss.map(s => [[at(s, off - 3, deck(s) + rail), [0, 0], [0, 1, 0]], [at(s, off + 3, deck(s) + rail), [0, 0], [0, 1, 0]]]));
   // ink lines along its rails, its deck edges and the arch
   const segs = [];
   for (const [off, f] of [[0, s => deck(s) + rail], [W, s => deck(s) + rail], [0, deck], [W, deck], [0, soffit], [W, soffit]])
     for (let i = 0; i + 5 <= N; i += 5) segs.push([at(ss[i], off, f(ss[i])), at(ss[i + 5], off, f(ss[i + 5]))]);
   // the shade it throws on the water under it
   const shade = { corners: [at(L * .1, -18, .6), at(L * .9, -18, .6), at(L * .1, W + 18, .6), at(L * .9, W + 18, .6)] };
-  return { sh, front, back, deckTop, under, caps: [cap(0), cap(W)], lines: G.lines(segs), shade };
+  return { sh, front, back, deckTop, under, lines: G.lines(segs), shade };
 }
 
 // the boat: a hull standing on its painted waterline with the painted gunwale above it, a deck, a cabin with a
@@ -606,9 +1022,30 @@ function buildBoat(Bt) {
       segs.push([P(k, w(f0), roofY(k, f0)), P(k, w(f1), roofY(k, f1))]);
     }
   }
+  // A solid wale and hoops around the large grain boat's cabin. These
+  // travel with the rocking hull, including during the near miss.
+  let trim = null;
+  if (Bt === S.boat && Bt.cabin) {
+    const frame = timberFrame();
+    const gunwale = (k, side) => P(k, side*beam(st[k].t), st[k].h);
+    for (const side of [0,1]) {
+      for (let i=0; i<N; i+=2) frame.beam(gunwale(i,side),gunwale(i+2,side),8,8,.52);
+      for (let i=0; i<=N; i+=4) {
+        const p = gunwale(i,side);
+        frame.beam([p[0],9,p[2]], [p[0],p[1]+7,p[2]],5,5,.56);
+      }
+    }
+    for (let i=0; i<=8; i++) {
+      const k = Math.round(lerp(ka,kb,i/8));
+      const hoop = f => P(k,lerp(C.inset,beam(st[k].t)-C.inset,f),roofY(k,f));
+      for (let j=0; j<M; j++) frame.beam(hoop(j/M),hoop((j+1)/M),5,5,.55);
+      for (const p of [hoop(0),hoop(1)]) frame.beam([p[0],st[k].h-4,p[2]],p,6,6,.52);
+    }
+    trim = G.mesh(frame.vertices, frame.indices,false,false,frame.surface);
+  }
   const lines = G.lines(segs);
   const shade = { corners: [P(0, -16, .5), P(N, -16, .5), P(0, beam(0) + 16, .5), P(N, beam(1) + 16, .5)] };
-  if (!Bt.mast) return { mesh: G.mesh(V, I), mid, axis, perp, st, beam, P, len: al, lines, shade };
+  if (!Bt.mast) return { mesh: G.mesh(V, I), trim, mid, axis, perp, st, beam, P, len: al, lines, shade };
   const mesh = G.mesh(V, I);
   // the mast, leaning back toward the stern as the crew lower it, and its stays
   const km = Math.round(Bt.mast.at * N), mb = P(km, beam(st[km].t) / 2, st[km].h - 4), lean = rad(Bt.mast.lean);
@@ -623,7 +1060,7 @@ function buildBoat(Bt) {
   const mast = G.mesh(mv, mi);
   const stays = [P(0, beam(0) / 2, st[0].h), P(N, beam(1) / 2, st[N].h), P(km - 9, 0, st[km - 9].h), P(km - 9, beam(st[km - 9].t), st[km - 9].h),
     P(Math.min(N, km + 12), 0, st[Math.min(N, km + 12)].h), P(Math.min(N, km + 12), beam(st[Math.min(N, km + 12)].t), st[Math.min(N, km + 12)].h)];
-  return { mesh, mast, top: mt, stays, mid, axis, perp, st, beam, P, len: al, lines, shade, km, mb };
+  return { mesh, mast, trim, top: mt, stays, mid, axis, perp, st, beam, P, len: al, lines, shade, km, mb };
 }
 
 function rotAxis(ax, th) {           // a 4×4 rotation about the unit axis ax
@@ -667,19 +1104,32 @@ function setupCrowd() {
     // spread along all the lanes end to end, so a longer lane has more of them
     let at = (i + rnd() * .6) / n * total, lane = lanes[0];
     for (const l of lanes) { lane = l; if (at <= l.L + 2 * l.ext) break; at -= l.L + 2 * l.ext; }
-    crowd.push({ fig: people[i % people.length], lane, s: at - lane.ext, w: lerp(.18, .82, rnd()), v: (14 + rnd() * 12) * (rnd() < .5 ? -1 : 1),
+    crowd.push({ npc:'passer-'+i, fig: people[i % people.length], lane, s: at - lane.ext, w: lerp(.18, .82, rnd()), v: (14 + rnd() * 12) * (rnd() < .5 ? -1 : 1),
       phase: rnd() * 10, h: S.crowd.height * (.9 + rnd() * .16) });
   }
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function stepCrowd(dt) {
+  const deck=world.street && porterOnBridge();
   for (const p of crowd) {
-    if (REDUCED) continue;
+    if (REDUCED || chat?.paused(p.npc)) continue;
     // keep a step's distance from the porter when he is in the way
     const L = p.lane, lo = -L.ext - 40, hi = L.L + L.ext + 40, q = L.at(p.s, p.w), b = L.dir(p.s);
     const dx = P0.x - q[0], dz = P0.z - q[2], ahead = (dx * b[0] + dz * b[1]) * Math.sign(p.v), side = Math.abs(dx * b[1] - dz * b[0]);
     const near = ahead > 0 && ahead < 34 && side < 40 && Math.abs(P0.y - q[1]) < 30;
-    const v = near ? p.v * .15 : p.v;
+    // On the narrow bridge choose a passing side before reaching the
+    // baskets. Keep that side until both people have cleared each other.
+    if (world.street && world.bridge) {
+      let shift=0;
+      if(deck && Math.abs(ahead)<125) {
+        const lane=p.w*L.W, room=S.walker.height*.74;
+        const left=deck.off-room, right=deck.off+room;
+        p.side ??= left<RAIL+6 || (right<L.W-RAIL-6 && lane>deck.off) ? 1 : -1;
+        shift=p.side*Math.max(0,room-p.side*(lane-deck.off))*(1-smooth(42,125,Math.abs(ahead)));
+      } else p.side=null;
+      p.shift=lerp(p.shift||0,shift,1-Math.exp(-dt*7));
+    }
+    const v = near && !deck ? p.v * .15 : p.v;
     p.s += v * dt; p.phase += Math.abs(v) * dt / 22;
     if (p.s > hi) p.s = lo; if (p.s < lo) p.s = hi;
   }
@@ -733,15 +1183,28 @@ function peopleQuads(view, t, e) {
     let bob = REDUCED ? 0 : Math.max(0, Math.sin(t * (.7 + (i % 5) * .13) + ph)) * 1.2;
     let lean = REDUCED ? 0 : Math.sin(t * (.45 + (i % 3) * .1) + ph) * 1.6, flip = 1, alpha = 1;
     const loop = walking.people.get(i);
+    const clock = chat?.time(p.sprite,t) ?? t;
     if (loop) {
-      const W = walkNow(loop, t, e); pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha;
+      const W = walkNow(loop, clock, e); pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha;
       bob = REDUCED ? 0 : Math.abs(Math.sin(W.gait * Math.PI)) * 2.2 * e; lean = 0; flip = facing(loop, view);
     } else if (walking.haul?.team.has(i)) {          // a tracker: leaning into the line, a step at a time
       bob = Math.abs(Math.sin(hl.w + i)) * 1.8 * e; lean = -(2 + 3 * hl.pull) * e;
       flip = facing({ d: [-1, 0, 0], faces: walking.haul.faces }, view);
     }
-    const l = -p.anchor * flip, r = (w - p.anchor) * flip;
+
     if (q_drama && p.on === 'deck') { const dl = q_drama.lean(p, t); lean += dl.lean; bob += dl.bob; }
+    if (world.street) {
+      const haul = walking.haul?.team.has(i);
+      const angle = loop ? Math.atan2(loop.d[2],loop.d[0]) : haul ? Math.PI :
+        p.on==='deck' ? Math.atan2(sh.b[1],sh.b[0])+(i%2?1.3:-1.3) : i*2.4;
+      const gait = loop && !REDUCED ? Math.sin(Math.PI*clock*loop.speed/22) : 0;
+      const size = S.walker.height*(.81+(i%5)*.032);
+      const actor = world.street.actor(i%7,pos,size/100,angle,gait,0,alpha,haul ? .18+hl.pull*.13 : (lean+bob*.3)/size);
+      actor.passing=loop && !REDUCED ? Math.cos(Math.PI*clock*loop.speed/22) : 0;
+      out.push({...actor,h:size,i,npc:p.sprite});
+      continue;
+    }
+    const l = -p.anchor * flip, r = (w - p.anchor) * flip;
     const corners = [[l + lean * flip, h + bob], [r + lean * flip, h + bob], [l, 0], [r, 0]].map(([x, y]) => [pos[0] + right[0] * x, pos[1] + y, pos[2] + right[2] * x]);
     const uv = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [x / A.size[0], y / A.size[1]]);
     out.push({ tex: 'sprites', corners, uv, alpha, pos, sw: w * .62, h, i });
@@ -759,8 +1222,31 @@ function treeQuads(view, t, e) {
     let pos = T.p, flip = 1, alpha = 1, walked = 0;
     const right = T.fixed ? [1, 0, 0] : view.bb, loop = walking.trees.get(i);
     if (loop) {
-      const W = walkNow(loop, t, e); pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha; walked = W.walked; flip = facing(loop, view);
+      const W = walkNow(loop, chat?.time(T.id,t) ?? t, e); pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha; walked = W.walked; flip = facing(loop, view);
       if (!T.wheel && !REDUCED) bob += Math.abs(Math.sin(W.gait * Math.PI)) * 1.8 * e;
+    }
+    if (world.street) {
+      const figure = world.street.figures[i];
+      if (!figure) continue;
+      const {key,scale,angle} = figure;
+      const yaw = loop ? Math.atan2(loop.d[2],loop.d[0]) : angle;
+      const gait = loop ? Math.sin(Math.PI*walked/(22*scale)) : 0;
+      if (key==='barge'||key==='grain') pos=[pos[0],pos[1]+bob,pos[2]];
+      const actor = world.street.actor(key,pos,scale,yaw,gait,walked,alpha);
+      actor.passing=loop && !REDUCED ? Math.cos(Math.PI*walked/(22*scale)) : 0;
+      actor.source=T.id;
+      if(actor.pedestrian || key==='seated') actor.npc=T.id;
+      out.push(actor);
+      if (SCENE==='gate' && T.id==='cart') {
+        // Shafts, harness and draught animal follow one path at the same speed.
+        const ox=[pos[0]+150*scale*Math.cos(yaw),pos[1],pos[2]+150*scale*Math.sin(yaw)];
+        out.push(world.street.actor('ox',ox,scale,yaw,gait,walked,alpha));
+      }
+      if (companions[T.id]) {
+        for (const dx of companions[T.id]) out.push({...world.street.actor((i+Math.abs(dx))%7,
+          [pos[0]+dx,pos[1],pos[2]+Math.sign(dx)*21],scale,yaw+.5,gait,walked,alpha),npc:T.id+dx});
+      }
+      continue;
     }
     const l = -ax * flip, r = (x1 - x0 - ax) * flip, top = ay + bob, bot = ay - h + bob;
     const corners = [[l + sway, top], [r + sway, top], [l, bot], [r, bot]].map(([x, y]) => [pos[0] + right[0] * x, pos[1] + y, pos[2] + right[2] * x]);
@@ -780,7 +1266,17 @@ function treeQuads(view, t, e) {
 function crowdQuads(view) {
   const right = view.bb, out = [];
   for (const p of crowd) {
-    const F = p.fig, Ln = p.lane, pos = Ln.at(p.s, p.w), b = Ln.dir(p.s);
+    const F = p.fig, Ln = p.lane, pos = Ln.at(p.s, p.w+(p.shift||0)/Ln.W), b = Ln.dir(p.s);
+    if (world.street) {
+      const angle = Math.atan2(b[1]*p.v,b[0]*p.v);
+      const edge = Math.min(p.s + Ln.ext + 40, Ln.L + Ln.ext + 40 - p.s);
+      const pedestrian=world.street.actor(S.crowd.people.indexOf(F)%7,pos,p.h/100,angle,
+        REDUCED?0:Math.sin(p.phase*Math.PI),0,clamp(edge/60,0,1));
+      pedestrian.passing=REDUCED?0:Math.cos(p.phase*Math.PI);
+      pedestrian.npc=p.npc;
+      out.push(pedestrian);
+      continue;
+    }
     const sc = p.h / (F.feet[1] - F.top);
     const screenDir = (b[0] * view.right[0] + b[1] * view.right[2]) * Math.sign(p.v);
     const facesRight = F.faces === 'right', flip = (screenDir > 0) === facesRight ? 1 : -1;
@@ -808,7 +1304,8 @@ async function bitmap(url, opts = {}) {
 // building or out into the mist past the painting's edge. The arrow keys, the pad and a tap on the ground all steer
 // him; directions are the screen's, whichever way the camera faces.
 const P0 = { x: 0, z: 0, y: 0, vx: 0, vz: 0, hx: 1, hz: 0, flip: 1, phase: 0, swingL: 0, swingLv: 0, swingR: 0, swingRv: 0, target: null, stuck: 0 };
-const input = { keys: new Set(), stick: [0, 0], run: false };
+const motion=newMotion();
+const input = { sprint:false, keys: new Set(), stick: [0, 0], run: false };
 const SPEED = 80;
 const OFF = 160;               // how far past each end of the bridge the strolling crowd walks, onto the banks
 const RAIL = 16;               // how close to a railing he can walk
@@ -832,17 +1329,24 @@ function onBridge(x, z) {
 }
 let blockers = [], decks = [];
 function setupGround() {
-  // what stands in his way: buildings and tables, a little inside their eaves, and whatever else the scene rules out
+  // what stands in his way: buildings and tables, and whatever else the scene rules out
   // (a wall, a well); and the plank bridges that carry him over the water
   blockers = [];
   for (const Md of S.models || []) {
     const f = Md.foot; if (!f || f.kind !== 'box' || Md.open || !['house', 'traced', 'table', 'block'].includes(Md.kind)) continue;   // open sheds: walk in
     if (Math.abs(f.y - S.bank) > 5) continue;                       // up on something else: a gate tower on its platform
-    const c = f.pts.reduce((m, q) => [m[0] + q[0] / 4, m[1] + q[1] / 4], [0, 0]), k = Md.kind === 'table' ? 4 : 14;
-    blockers.push(f.pts.map(q => { const dx = q[0] - c[0], dz = q[1] - c[1], l = Math.hypot(dx, dz) || 1, m = Math.max(.2, 1 - k / l); return [c[0] + dx * m, c[1] + dz * m]; }));
+    blockers.push(wallPlan(Md));
+  }
+  for (const {root,r} of world.street?.trunks || []) {
+    blockers.push(Array.from({length:12}, (_,i)=>[root[0]+r*Math.cos(i*Math.PI/6),root[2]+r*Math.sin(i*Math.PI/6)]));
   }
   for (const poly of S.nogo || []) blockers.push(poly.map(([u, v]) => groundAt(u, v)));
-  decks = (S.decks || []).map(D => { const y = D.y ?? S.bank; return { y, poly: D.poly.map(([u, v]) => groundAt(u, v, y)) }; });
+  decks = [];
+  for (const D of S.decks || []) {
+    const y = D.y ?? S.bank;
+    decks.push({y, poly: D.points ?? D.poly.map(([u,v]) => groundAt(u,v,y))});
+    if (D.model === 'plank-bridge') decks.push(...plankSteps(S.models.find(m => m.id === D.model)));
+  }
   const W = S.walk || {};
   REACH = W.reach ?? 1700;
   if (Array.isArray(W.centre)) CENTRE = groundAt(...W.centre);
@@ -850,6 +1354,8 @@ function setupGround() {
 }
 // the height he would stand at here, or null where he cannot go
 function ground(x, z) {
+  const stair = world.stair?.height(x, z);
+  if (stair !== undefined) return stair;
   if (world.bridge) {
     const sh = world.bridge.sh, { s, off } = onBridge(x, z);
     if (s >= 0 && s <= sh.L && off > -4 && off < sh.W + 4) return off >= RAIL && off <= sh.W - RAIL ? sh.deck(s) : null;
@@ -887,7 +1393,9 @@ function walkIntent(view) {
 }
 
 function stepPorter(dt, want) {
-  const sp = SPEED * (input.run ? 1.8 : 1);
+  const running=(input.run || input.sprint) && !trip?.moving;
+  const sp = SPEED * (running ? 1.8 : 1);
+  if(motion.action==='bow') want=[0,0];
   const k = 1 - Math.exp(-dt * 7), ax = (want[0] * sp - P0.vx) * k, az = (want[1] * sp - P0.vz) * k;
   P0.vx += ax; P0.vz += az;
   const dx = P0.vx * dt, dz = P0.vz * dt, x0 = P0.x, z0 = P0.z;
@@ -903,16 +1411,19 @@ function stepPorter(dt, want) {
       if (P0.stuck > .35) { P0.target = null; P0.stuck = 0; }
     } else P0.stuck = 0;
   }
-  const moved = Math.hypot(P0.x - x0, P0.z - z0), v = Math.hypot(P0.vx, P0.vz);
-  if (v > 4) { P0.hx = P0.vx / v; P0.hz = P0.vz / v; }
-  P0.phase += moved / 30;
-  // speeding up forward, the baskets lag behind; each step rocks them a little, one against the other
-  const kick = (ax * P0.hx + az * P0.hz) / Math.max(dt, 1e-3) * .0009, gait = Math.min(1, v / SPEED) * .05 * Math.sin(P0.phase * Math.PI);
-  for (const s of ['L', 'R']) {
-    const a = 'swing' + s, vv = a + 'v';
-    P0[vv] += (-P0[a] * 26 - P0[vv] * 2.6 + (kick + gait * (s === 'L' ? 1 : -1)) * 26) * dt;
-    P0[a] = clamp(P0[a] + P0[vv] * dt, -.35, .35);
+  const moved = Math.hypot(P0.x - x0, P0.z - z0);
+  if (moved > 4*dt) turn(P0,P0.x-x0,P0.z-z0,dt);
+  const previous=Math.floor(P0.phase+.5);
+  const landed=advance(motion,dt,moved/(SPEED*Math.max(dt,1e-5)),S.walker.height);
+  P0.phase += moved / stepDistance(motion,S.walker.height);
+  if(landed) { P0.swingLv+=.89; P0.swingRv-=.79; }
+  // Phase crosses a half-integer on contact. A blocked walk is silent.
+  if(world.street && (landed || (!motion.action && Math.floor(P0.phase+.5)!==previous))) {
+    const wood=porterOnBridge() || decks.some(d=>inPoly(P0.x,P0.z,d.poly));
+    const stone=world.stair?.height(P0.x,P0.z)!=null;
+    sound.step(wood?'wood':stone?'stone':'earth',previous,motion.run>.5 || landed);
   }
+  swingLoads(P0,dt,ax*P0.hx+az*P0.hz,motion.gait*(1-motion.air));
 }
 
 // a tap or click on the ground: where it lands, on the banks or up on the deck
@@ -936,7 +1447,11 @@ function pickGround(view, cx, cy) {
   const p0 = un(-1), p1 = un(1), d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
   if (d[1] > -1e-6) return null;                 // looking up: no ground
   // march down the ray from above the bridge's crown (or the ground) to the water, and stop at the first surface under it
-  const sh = world.bridge?.sh, top = S.bank + (S.bridge ? S.bridge.rise : 0) + 10, surf = (x, z) => {
+  const sh = world.bridge?.sh;
+  const top = Math.max(world.stair?.top ?? 0, S.bank + (S.bridge?.rise || 0), ...decks.map(d => d.y)) + 10;
+  const surf = (x, z) => {
+    const stair = world.stair?.height(x, z);
+    if (stair != null) return stair;
     if (sh) { const b = onBridge(x, z); if (b.s >= 0 && b.s <= sh.L && b.off >= 0 && b.off <= sh.W) return sh.deck(b.s); }
     const deck = decks.find(d => inPoly(x, z, d.poly));
     return deck ? deck.y : S.river && inPoly(x, z, S.river) ? 0 : S.bank;
@@ -960,18 +1475,19 @@ function pickGround(view, cx, cy) {
 // the porter as three pieces turned to face the camera; drawn walking left, mirrored when he walks to screen right
 function porterQuads(view, t) {
   const pos = porterAt(), Wk = S.walker, [fx, fy] = Wk.feet;
+  pos[1]+=motion.height;
   const sc = Wk.height / (fy - Wk.pieces[0].box[1]);
   const right = view.bb, along = [P0.hx, P0.hz];
   // which way he faces on screen; walking straight toward or away from the camera, he keeps the way he faced
   const screenDir = along[0] * view.right[0] + along[1] * view.right[2];
   if (Math.abs(screenDir) > .25) P0.flip = screenDir > 0 ? -1 : 1;
-  const flip = P0.flip, speed = Math.min(1.6, Math.hypot(P0.vx, P0.vz) / SPEED), s = Math.sin(P0.phase * Math.PI);
+  const flip = P0.flip, speed = motion.gait, s = Math.sin(P0.phase * Math.PI);
   const bob = REDUCED ? 0 : Math.abs(s) * 4 * speed + Math.sin(t * 1.7) * .5 * (1 - speed);
   const tilt = rad((REDUCED ? 0 : s * 2.6 * speed) + 3.5 * speed);
   const body = (x, y) => { const c = Math.cos(tilt), sn = Math.sin(tilt); return [x * c - y * sn, x * sn + y * c + bob / sc]; };
   const toWorld = ([x, y]) => [pos[0] + right[0] * x * sc * flip, pos[1] + y * sc, pos[2] + right[2] * x * sc * flip];
   const quads = [];
-  for (const P of Wk.pieces) {
+  if (!world.street) for (const P of Wk.pieces) {
     const [x0, y0, x1, y1] = P.box;
     let pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [x - fx, fy - y]);
     if (P.pivot) {
@@ -984,9 +1500,19 @@ function porterQuads(view, t) {
   const mk = toWorld(body(0, hy));
   const marker = [[mk[0] - right[0] * m, mk[1] + m * 1.3, mk[2] - right[2] * m], [mk[0] + right[0] * m, mk[1] + m * 1.3, mk[2] + right[2] * m],
     [mk[0] - right[0] * m, mk[1] - m * 1.3, mk[2] - right[2] * m], [mk[0] + right[0] * m, mk[1] - m * 1.3, mk[2] + right[2] * m]];
-  const w = 26, d = 12, b = along, nn = [b[1], -b[0]], y = pos[1] + .8;
+  const w = 26, d = 12, b = along, nn = [b[1], -b[0]], y = P0.y + .8;
   const shadow = [[pos[0] - b[0] * w - nn[0] * d, y, pos[2] - b[1] * w - nn[1] * d], [pos[0] + b[0] * w - nn[0] * d, y, pos[2] + b[1] * w - nn[1] * d],
     [pos[0] - b[0] * w + nn[0] * d, y, pos[2] - b[1] * w + nn[1] * d], [pos[0] + b[0] * w + nn[0] * d, y, pos[2] + b[1] * w + nn[1] * d]];
+  if (world.street) {
+    const actor = world.street.actor(trip?.quest.carrying?'courier':'hero',pos,Wk.height/100,Math.atan2(P0.hz,P0.hx),
+      REDUCED?0:s*speed,0,1,0,REDUCED?[0,0]:[P0.swingL,P0.swingR]);
+    const deck=porterOnBridge(), sh=world.bridge?.sh;
+    const slope=deck ? (sh.deck(deck.s+1)-sh.deck(deck.s-1))*.5 : 0;
+    actor.footing=[(1-motion.air)*slope*(sh?.b[0]||0),(1-motion.air)*slope*(sh?.b[1]||0),
+      REDUCED ? 0 : Math.cos(P0.phase*Math.PI)*4.5*speed];
+    actor.passing=actor.footing[2]/4.5;
+    return {shadow,actor,marker};
+  }
   return { shadow, pieces: [quads[1], quads[2], quads[0]], marker };
 }
 
@@ -1007,7 +1533,17 @@ function viewAt(p, aspect, target, dist = cam.dist) {
   const fovOrbit = rad(aspect < 1 ? 50 : 38);
   const fov = Math.exp(lerp(Math.log(rad(.5)), Math.log(fovOrbit), e));
   let dy = cam.yaw - H.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-  const yaw = H.yaw + dy * e, pitch = lerp(H.pitch, cam.pitch, e);
+  const yaw = H.yaw + dy * e;
+  let pitch = lerp(H.pitch, cam.pitch, e);
+  // Orbit over the arch instead of passing inside the rising bridge deck.
+  if (world.street && world.bridge && !cam.focus && p>.9 && dist<600) {
+    const sh=world.bridge.sh;
+    for (let d=32; d<=dist+31; d+=32) {
+      const r=Math.min(d,dist), b=onBridge(target[0]+Math.sin(yaw)*r,target[2]-Math.cos(yaw)*r);
+      if (b.off>=0 && b.off<=sh.W && b.s>=0 && b.s<=sh.L)
+        pitch=Math.max(pitch,Math.atan2(sh.deck(b.s)+17-target[1],r));
+    }
+  }
   // what's in frame at the target: from the painting's framing to the orbit's
   const hf = homeFrame(aspect), frameHome = 2 * hf.hh * Math.cos(H.pitch);
   const frame = Math.exp(lerp(Math.log(frameHome), Math.log(2 * dist * Math.tan(fovOrbit / 2)), e));
@@ -1094,23 +1630,43 @@ function rope(a, b, view, color, w = 1.3) {
 }
 
 // a soft shadow on the ground under a cut-out's feet, as wide as the figure, turned with it
-function footShade(pos, sw, view, alpha = 1) {
-  const a = view.bb, n = [-a[2], 0, a[0]], hw = sw / 2, hd = sw * .2, y = pos[1] + .7;
+function footShade(pos, sw, view, angle) {
+  const a = angle == null ? view.bb : [Math.cos(angle),0,Math.sin(angle)], n = [-a[2], 0, a[0]], hw = sw / 2, hd = sw * .2, y = pos[1] + .7;
   const P = (i, j) => [pos[0] + a[0] * hw * i + n[0] * hd * j, y, pos[2] + a[2] * hw * i + n[2] * hd * j];
-  return { corners: [P(-1, -1), P(1, -1), P(-1, 1), P(1, 1)], alpha };
+  return { corners: [P(-1, -1), P(1, -1), P(-1, 1), P(1, 1)] };
 }
 const xf = (m, p) => m ? [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]] : p;
 const MIRROR = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];   // the scene upside down in the water's plane
 const INK = [.2, .16, .12, 1];
 
 // everything that stands up, drawn the same way for the scene and for its reflection
+// Extract the clip planes once per view. Test world bounds separately for
+// the reflected pass, where a tree below the image may still be visible.
+function inView(vp,mirrored) {
+  const planes = [];
+  for (let axis=0; axis<3; axis++) for (const side of [-1,1]) {
+    const p = [0,4,8,12].map(i=>vp[i+3]+side*vp[i+axis]);
+    if (mirrored) p[1]*=-1;
+    planes.push([...p,Math.hypot(p[0],p[1],p[2])]);
+  }
+  return ({center:[x,y,z],radius}) => planes.every(([a,b,c,d,n])=>a*x+b*y+c*z+d>=-radius*n);
+}
+
 function drawStanding(F, view, mirrored = false) {
   const { gl } = G, Bm = world.bridge;
+  if (world.land && cam.p>.04) {
+    const {slope,stones,reeds,posts,groves}=world.land;
+    if(groves && cam.p>.48) G.draw(groves,{mode:23});
+    if (slope) G.draw(slope,{mode:21,shade:S.bank});
+    if (stones) G.draw(stones,{mode:16});
+    if (posts) G.draw(posts,{mode:18});
+    if (reeds) G.draw(reeds,{mode:22});
+  }
   if (Bm) {
     G.draw(Bm.front, { tex: tex.face, shade: 1 }); G.draw(Bm.back, { tex: tex.face, shade: .9 });
     G.draw(Bm.deckTop, { tex: tex.deck, shade: 1 }); G.draw(Bm.under, { tex: tex.soffit, shade: .78 });
-    for (const c of Bm.caps) G.draw(c, { mode: 7, color: [.22, .17, .12, 1] });
   }
+  if (world.timbers && cam.p > .02) G.draw(world.timbers, { mode: 15 });
   for (const Mo of world.models) {
     // masonry seen from inside is seen through. The picture is mirrored (FLIP), so its outward faces wind the other
     // way on screen, unless the reflection mirrors it back
@@ -1121,7 +1677,15 @@ function drawStanding(F, view, mirrored = false) {
     if (Mo.plain) G.draw(Mo.plain, { mode: 10, color: Mo.color });
   }
   for (const b of F.boats) {
+    if (b.rig) {
+      G.draw(b.Bo.mesh, { mode: 18, model: b.frame });
+      const close=!mirrored && dist2(view.eye,b.Bo.mid)<950*950;
+      G.draw(close ? b.Bo.heads : b.Bo.smallHeads, {mode:18,model:b.frame});
+      G.draw(b.rig, { mode: 18, model: b.frame });
+      continue;
+    }
     G.draw(b.Bo.mesh, { mode: 9, model: b.model, shade: 1 });
+    if (b.Bo.trim) G.draw(b.Bo.trim, { mode: 15, model: b.model });
     if (b.Bo.mast) {
       G.draw(b.Bo.mast, { mode: 7, model: b.mastModel || b.model, color: [.36, .29, .21, 1] });
       const top = xf(b.mastModel || b.model, b.Bo.top);
@@ -1129,6 +1693,49 @@ function drawStanding(F, view, mirrored = false) {
     }
   }
   for (const r of F.ropes) rope(r[0], r[1], view, r[2] || [.3, .24, .18, 1], r[3] || .9);
+  if (world.street) {
+    if (cam.p < .02) return;
+    const visible = inView(view.vp,mirrored);
+    if (world.street.displays) G.draw(world.street.displays,{mode:16});
+    const signs=world.festival?.signs;
+    if(signs) {
+      G.draw(signs.poles,{mode:18});
+      G.draw(signs.fabric,{mode:24,tex:signs.ink});
+    }
+    for (const tree of world.street.trees) if (visible(tree)) G.draw(tree.mesh,{mode:17});
+    for (const a of F.sprites) {
+      if (!visible(a) || a.alpha<=0) continue;
+      if(portraitItem && portraitItem.group!=='Architecture' &&
+        (a.source||a.npc)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
+      G.setRig(a);
+      gl.uniform4fv(G.U.uPose,a.pose);
+      if (a.footing) gl.uniform3fv(G.U.uFooting,a.footing);
+      const distance2=dist2(view.eye,a.center)/(a.scale*a.scale);
+      const mesh=a.speaking && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
+      G.draw(mesh,{mode:16,model:a.matrix,alpha:a.alpha});
+      if(world.festival && (a.cup || (a===F.pq.actor && chat.carrying))) {
+        // Follow the articulated wrist or the swinging pannier. Keep the
+        // drinking bowl level as the seller raises it.
+        const flask=!a.cup, folded=a.key===4||a.key===6;
+        const rest=flask ? [14,49,52] : folded ? [14,60,2] : [8,41,14];
+        const bone=flask?14:folded?0:13;
+        const grip=xf(a.bones?.subarray(bone*16,bone*16+16),rest);
+        const model=a.matrix.slice();
+        const loc=xf(a.matrix,grip);
+        model[12]=loc[0];model[13]=loc[1]+(flask?0:1.4*a.scale);model[14]=loc[2];
+        G.draw(flask?world.festival.flask:world.festival.cup,{mode:18,model});
+        if(!flask && !mirrored && !REDUCED) {
+          const edge=(w,h)=>[model[12]+w*view.right[0]*a.scale,model[13]+h*a.scale,model[14]+w*view.right[2]*a.scale];
+          gl.depthMask(false);
+          G.quad([edge(-8,26),edge(8,26),edge(-8,5),edge(8,5)],{mode:27});
+          gl.depthMask(true);
+        }
+      }
+      if (a.footing) gl.uniform3f(G.U.uFooting,0,0,0);
+    }
+    G.setRig(null);
+    return;
+  }
   gl.depthMask(false);
   for (const q of F.sprites) {
     if (q.porter) { for (const pc of F.pq.pieces) G.quad(pc.corners, { tex: tex[pc.tex], alpha: 1 }); }
@@ -1145,31 +1752,68 @@ function drawStanding(F, view, mirrored = false) {
 const DRAMA_T = 30;
 
 // ---------------------------------------------------------------------------------------------------------- sound
-// All synthesized in the browser, nothing recorded: the river as filtered noise (a breeze where there is none), market
-// talk as murmuring formant voices, creaking oars, birds in the trees, camel bells and hooves, and in the near miss the
-// mast's groan, the thud of poles, a rope's whistle and shouts. Each sound sits somewhere in the world and is heard
-// from the camera. Off until the visitor turns it on.
+// Positional effects only. Music and foreground dialogue have separate level controls.
 const sound = (() => {
-  let ctx = null, master = null, out = null, on = false, timer = 0, noise = null, duck = 1;
-  const voices = [], creakers = [], birds = [], bells = [], hooves = [];
-  const SC = .01;                                         // world units to metres, roughly
-  const VOWELS = [[730, 1090], [530, 1840], [270, 2290], [570, 840], [300, 870], [660, 1700]];
-  const at = (u, v, y) => { const { a, s, c } = S.map, z = (c - v - y) / s; return [u - a * z, y, z]; };
+  let ctx=null, master=null, out=null, on=false, timer=0, duck=1;
+  const markets=[], creakers=[], birds=[], bells=[], hooves=[];
+  const SC=.01;  // world units to metres
   function panner(p, ref = 4) {
     const n = ctx.createPanner(); n.panningModel = 'equalpower'; n.distanceModel = 'inverse'; n.refDistance = ref; n.rolloffFactor = 1.1; n.maxDistance = 80;
     if (n.positionX) { n.positionX.value = -p[0] * SC; n.positionY.value = p[1] * SC; n.positionZ.value = p[2] * SC; } else n.setPosition(-p[0] * SC, p[1] * SC, p[2] * SC);
     n.connect(master); return n;
   }
-  function noiseSource() { const n = ctx.createBufferSource(); n.buffer = noise; n.loop = true; n.start(ctx.currentTime + Math.random()); return n; }
+  // Finite resonances only. Start the source and its envelope together,
+  // even when many impacts are queued up in advance.
+  function tone(out,t,from,to,duration,level,attack=.004) {
+    const oscillator=ctx.createOscillator(), envelope=ctx.createGain();
+    oscillator.frequency.setValueAtTime(from,t);
+    oscillator.frequency.exponentialRampToValueAtTime(to,t+duration);
+    envelope.gain.setValueAtTime(0,t);
+    envelope.gain.linearRampToValueAtTime(level,t+attack);
+    envelope.gain.exponentialRampToValueAtTime(.00001,t+duration);
+    oscillator.connect(envelope).connect(out);
+    oscillator.start(t);
+    oscillator.stop(t+duration);
+  }
+  let steps=0,lastSurface=null;
+  function step(surface,index,running) {
+    if(!ctx || !on) return;
+    steps++; lastSurface=surface;
+    const side=index%2?5:-5;
+    const p=[P0.x+P0.hz*side,P0.y+1,P0.z-P0.hx*side];
+    const t=ctx.currentTime+.008, out=panner(p,6), level=(running?1.26:1)*(.87+.21*Math.random());
+    const wood=surface==='wood', stone=surface==='stone';
+    const pitch=.93+.12*Math.random();
+    tone(out,t,(wood?195:stone?265:108)*pitch,wood?96:62,wood?.19:.09,(wood?.092:.043)*level,.006);
+    tone(out,t+.012,(wood?445:stone?730:185)*pitch,wood?360:stone?610:120,.065,.021*level);
+    if(stone) tone(out,t+.034,1260*pitch,1100,.04,.012*level);
+    if(wood && steps%4===1) creak(p,t+.028,.29,.095,.62);
+  }
+  function trade(event,p) {
+    if(!ctx || !on) return;
+    const t=ctx.currentTime+.02, at=[p[0],p[1]+58,p[2]];
+    if(event==='coin') {
+      bell(at,t,1530,.052);bell(at,t+.13,2010,.033);
+    } else {
+      const out=panner(at,4);
+      // Small rising bubbles as the bowl fills.
+      for(let i=0;i<9;i++) {
+        const f=490+i*53+Math.random()*100;
+        tone(out,t+i*.063,f,f*1.42,.075,.014,.01);
+      }
+      bell(at,t+.65,1170,.034);
+    }
+  }
   function bandpass(f, q) { const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; return b; }
-  // a voice in a crowd: a buzz and a breath through two formants, spoken in short syllables
-  function voice(out, base, level) {
-    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = base;
-    const breath = noiseSource(), bg = ctx.createGain(); bg.gain.value = .25; breath.connect(bg);
-    const f1 = bandpass(600, 7), f2 = bandpass(1400, 9), env = ctx.createGain(); env.gain.value = 0;
-    for (const f of [f1, f2]) { osc.connect(f); bg.connect(f); f.connect(env); }
-    env.connect(out); osc.start();
-    return { osc, f1, f2, env, base, level, next: 0 };
+  // Brief calls only during the staged boat sequence.
+  function voice(out,base,level) {
+    const osc=ctx.createOscillator(),env=ctx.createGain();
+    osc.type='triangle'; osc.frequency.value=base;
+    const f1=bandpass(600,7), f2=bandpass(1400,9);
+    env.gain.value=0;
+    for(const f of [f1,f2]) osc.connect(f).connect(env);
+    env.connect(out);
+    return {osc,f1,f2,env,base,level};
   }
   function speak(v, t0, dur, amp, vowel, glide = 1) {
     const [a, b] = vowel, p = v.osc.frequency;
@@ -1178,18 +1822,18 @@ const sound = (() => {
     v.f1.frequency.setTargetAtTime(a, t0, .02); v.f2.frequency.setTargetAtTime(b, t0, .02);
     v.env.gain.setTargetAtTime(amp * v.level, t0, .018); v.env.gain.setTargetAtTime(0, t0 + dur, .04);
   }
-  function schedule() {                                   // keep every crowd voice talking a little ahead of time
-    const now = ctx.currentTime;
-    for (const v of voices) while (v.next < now + .6) {
-      const t0 = Math.max(v.next, now + .05), dur = .09 + Math.random() * .22;
-      if (Math.random() < .3) { v.next = t0 + .25 + Math.random() * .9; continue; }   // a pause between phrases
-      speak(v, t0, dur, .5 + Math.random() * .5, VOWELS[(Math.random() * VOWELS.length) | 0]);
-      v.next = t0 + dur + .02 + Math.random() * .07;
+  function schedule() {
+    if(document.hidden) return;
+    const now=ctx.currentTime;
+    // A bowl set down at the actual storefront.
+    for(const stall of markets) if(now>stall.next) {
+      bell(stall.p,now+.04,stall.f,.032);
+      stall.next=now+11+Math.random()*12;
     }
     for (const c of creakers) if (now > c.next) { creak(c.p, now + .05, .25 + Math.random() * .3, c.level); c.next = now + 2.5 + Math.random() * 4; }
-    for (const b of birds) if (now > b.next) { chirp(b, now + .05); b.next = now + 1.5 + Math.random() * 7; }
-    for (const b of bells) if (now > b.next) { bell(b.p, now + .05, b.f, .05); b.next = now + 1.1 + Math.random() * .8; }
-    for (const h of hooves) if (now > h.next) { const t0 = now + .05; clop(h.p, t0, .05); clop(h.p, t0 + .13, .035); h.next = now + .5 + Math.random() * .12; }
+    for (const b of birds) if (now > b.next) { chirp(b, now + .05); b.next = now + 6 + Math.random() * 12; }
+    for (const b of bells) if (now > b.next) { bell(b.p, now + .05, b.f, .05); b.next = now + 2.4 + Math.random() * 3.8; }
+    for (const h of hooves) if (now > h.next) { const t0 = now + .05; clop(h.p, t0, .05); clop(h.p, t0 + .13, .035); h.next = now + .52 + Math.random() * .14 + (Math.random()<.18 ? 2.2 : 0); }
   }
   // a small bird: a few quick whistles, each sweeping up and down
   function chirp(b, t0) {
@@ -1197,7 +1841,7 @@ const sound = (() => {
     for (let i = 0; i < n; i++) {
       const o = ctx.createOscillator(), g = ctx.createGain(), s = t0 + i * (.09 + Math.random() * .05), f = b.f * (.9 + Math.random() * .2);
       o.type = 'sine'; o.frequency.setValueAtTime(f * .8, s); o.frequency.exponentialRampToValueAtTime(f * 1.35, s + .03); o.frequency.exponentialRampToValueAtTime(f * .9, s + .07);
-      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(.035, s + .01); g.gain.exponentialRampToValueAtTime(.0005, s + .08);
+      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(.019, s + .01); g.gain.exponentialRampToValueAtTime(.0005, s + .08);
       o.connect(g); g.connect(out); o.start(s); o.stop(s + .1);
     }
   }
@@ -1212,82 +1856,73 @@ const sound = (() => {
   }
   // a hoof on a beaten-earth road: a soft knock
   function clop(p, t0, level) {
-    const n = noiseSource(), bp = bandpass(900 + Math.random() * 500, 3), g = ctx.createGain();
-    g.gain.setValueAtTime(level, t0); g.gain.exponentialRampToValueAtTime(.0005, t0 + .06);
-    n.connect(bp); bp.connect(g); g.connect(panner(p, 3)); n.stop(t0 + .08);
+    const out=panner(p,3), f=240+Math.random()*45;
+    tone(out,t0,f,f*.68,.084,level);
+    tone(out,t0+.007,f*2.7,f*2.15,.043,level*.46);
   }
-  // wood under strain: a stuttering buzz through a narrow band
-  function creak(p, t0, dur, level, low = 1) {
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
-    const f = o.frequency; f.setValueAtTime(38 * low, t0);
-    for (let k = 0; k < dur * 30; k++) f.setValueAtTime((30 + Math.random() * 40) * low, t0 + k / 30);
-    const bp = bandpass(780 * low + Math.random() * 300, 9), g = ctx.createGain();
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(level, t0 + dur * .3); g.gain.linearRampToValueAtTime(0, t0 + dur);
-    o.connect(bp); bp.connect(g); g.connect(panner(p, 3)); o.start(t0); o.stop(t0 + dur + .05);
+  // Two bending timber resonances, each with a short, quiet tail.
+  function creak(p,t0,dur,level,low=1) {
+    const out=panner(p,3), f=(295+Math.random()*90)*low;
+    tone(out,t0,f,f*1.24,dur,level*.26,dur*.27);
+    tone(out,t0+dur*.18,f*1.62,f*1.43,dur*.77,level*.11,dur*.16);
   }
-  function thud(p, t0, level) {                           // a pole striking timber
-    const n = noiseSource(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
-    const bp = bandpass(180, 3), g = ctx.createGain(); g.gain.setValueAtTime(level, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + .35);
-    n.connect(lp); lp.connect(bp); bp.connect(g); g.connect(panner(p, 3)); n.stop(t0 + .4);
+  function thud(p,t0,level) {
+    const out=panner(p,3);
+    tone(out,t0,190,98,.29,level*.32);
+    tone(out,t0,421,330,.13,level*.077);
   }
-  function whoosh(p, t0, level) {                         // a rope through the air
-    const n = noiseSource(), bp = bandpass(500, 2), g = ctx.createGain();
-    bp.frequency.setValueAtTime(400, t0); bp.frequency.exponentialRampToValueAtTime(2200, t0 + .5); bp.frequency.exponentialRampToValueAtTime(600, t0 + 1);
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(level, t0 + .35); g.gain.linearRampToValueAtTime(0, t0 + 1.1);
-    n.connect(bp); bp.connect(g); g.connect(panner(p, 3)); n.stop(t0 + 1.2);
+  function rope(p,t0) {
+    const out=panner(p,3);
+    tone(out,t0,410,245,.3,.026,.024);
+    tone(out,t0+.055,276,175,.36,.015,.028);
   }
   function shout(p, t0, base, level) {                    // "hey—a!": up, then falling away
-    const out = ctx.createGain(); out.gain.value = 1; out.connect(panner(p, 5));
-    const v = voice(out, base, level);
+    const v = voice(panner(p,5),base,level);
+    v.osc.start(t0);
     speak(v, t0, .32, 1, [500, 1900], 1.25); speak(v, t0 + .36, .5, .9, [760, 1150], .8);
     v.osc.stop(t0 + 1.2);
   }
   function init() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // everything through one gain, then evened out and made up, so the scene is clearly audible on a laptop's speakers
+    // Roll off sub-bass without boosting the noise floor between sounds.
+    const cut=ctx.createBiquadFilter();
+    cut.type='highpass'; cut.frequency.value=78;
     master = ctx.createGain(); master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -26; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .008; comp.release.value = .3;
-    out = ctx.createGain(); out.gain.value = 2.5;
-    master.connect(comp); comp.connect(out); out.connect(ctx.destination);
-    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = noise.getChannelData(0); let b = 0;
-    for (let i = 0; i < d.length; i++) { b = (b + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = b * 3.5 + (Math.random() * 2 - 1) * .06; }  // brown-ish
-    const Sd = S.sound || {}, sh = world.bridge?.sh, lfoInto = (param, hz, depth) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g); g.connect(param); o.start();
-    };
-    if (S.river) {
-      // the river: a bed under everything, and lapping that swells and falls
-      const river = noiseSource(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
-      const rg = ctx.createGain(); rg.gain.value = .18; river.connect(lp); lp.connect(rg); rg.connect(master); lfoInto(rg.gain, .13, .07);
-      const lap = noiseSource(), lb = bandpass(900, 1.2), lapg = ctx.createGain(); lapg.gain.value = .05; lfoInto(lapg.gain, .37, .05);
-      const w = Sd.water ? at(...Sd.water, 0) : sh ? sh.at(sh.L / 2, 0, 0) : [CENTRE[0], 0, CENTRE[1]];
-      lap.connect(lb); lb.connect(lapg); lapg.connect(panner(w, 8));
-    } else {
-      // no river here: a breeze that rises and falls, and leaves stirring in it
-      const air = noiseSource(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 330;
-      const ag = ctx.createGain(); ag.gain.value = .1; air.connect(lp); lp.connect(ag); ag.connect(master); lfoInto(ag.gain, .07, .06);
-      const leaves = noiseSource(), lb = bandpass(2400, .8), lg = ctx.createGain(); lg.gain.value = .012; lfoInto(lg.gain, .19, .01);
-      leaves.connect(lb); lb.connect(lg); lg.connect(master);
-    }
-    // market talk where the crowds are: on the bridge, and wherever the scene lists them
-    const crowds = (Sd.crowds || []).map(([u, v, y, n, level]) => [at(u, v, y), n, level]);
-    if (sh) crowds.unshift([sh.at(sh.L * .45, sh.W / 2, sh.deck(sh.L * .45) + 40), 5, .1]);
-    for (const [p, n, level] of crowds) {
-      const out = ctx.createGain(); out.gain.value = 1;
-      const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 2600; out.connect(lp2); lp2.connect(panner(p, 4));
-      for (let i = 0; i < n; i++) voices.push(voice(out, 105 + Math.random() * 130, level * (.7 + Math.random() * .5)));
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 3; comp.attack.value = .008; comp.release.value = .3;
+    out = ctx.createGain(); out.gain.value = 1;
+    master.connect(cut); cut.connect(comp); comp.connect(out); out.connect(ctx.destination);
+    populate();
+  }
+  function populate() {
+    const Sd=S.sound || {}, now=ctx.currentTime;
+    for(const m of S.models) {
+      if(!m.foot?.pts || !(m.arch?.style==='shop'||m.id==='sun-tavern')) continue;
+      const [a,b]=m.foot.pts, p=[(a[0]+b[0])/2,m.foot.y+78,(a[1]+b[1])/2];
+      if(Math.hypot(p[0]-CENTRE[0],p[2]-CENTRE[1])>REACH+240) continue;
+      markets.push({p,next:2+markets.length*3.7,f:780+Math.random()*530});
     }
     // oars and hulls creaking now and then
     for (const B of [world.boat, ...world.boats.slice(0, 4)].filter(Boolean)) creakers.push({ p: B.mid, next: Math.random() * 4, level: B === world.boat ? .14 : .08 });
     // birds in the trees, bells on the camels, hooves under the donkeys
     const trees = (S.trees || []).filter(T => T.sway), standee = id => (S.trees || []).find(T => T.id === id);
-    for (let i = 0; i < (Sd.birds || 0) && trees.length; i++) { const T = trees[i % trees.length]; birds.push({ p: [T.p[0], T.p[1] + 220, T.p[2]], f: 2600 + Math.random() * 2200, next: Math.random() * 5 }); }
+    for (let i = 0; i < Math.min(Sd.birds || 0, trees.length); i++) { const T = trees[i % trees.length]; birds.push({ p: [T.p[0], T.p[1] + 220, T.p[2]], f: 1900 + Math.random() * 1400, next: .4+i*2+Math.random() }); }
     for (const id of Sd.bells || []) { const T = standee(id); if (T) bells.push({ p: [T.p[0], T.p[1] + 120, T.p[2]], f: 480 + Math.random() * 260, next: Math.random() * 2 }); }
     for (const id of Sd.hooves || []) { const T = standee(id); if (T) hooves.push({ p: T.p, next: Math.random() }); }
     for (const id of Sd.creaks || []) { const T = standee(id); if (T) creakers.push({ p: T.p, next: Math.random() * 4, level: .09 }); }
+    for(const group of [markets,creakers,birds,bells,hooves]) for(const item of group) item.next+=now;
   }
+  document.addEventListener('visibilitychange',()=>{
+    if(!ctx || !on) return;
+    if(document.hidden) ctx.suspend();
+    else ctx.resume();
+  });
   return {
+    district() {
+      for(const group of [markets,creakers,birds,bells,hooves]) group.length=0;
+      if(ctx) populate();
+    },
+    step,trade,
     wake() { if (on) { if (!ctx) init(); ctx.resume(); } },
     toggle() {
       on = !on;
@@ -1312,19 +1947,19 @@ const sound = (() => {
       const s0 = D ? D.sNear : sh.L / 2, deck = sh.at(s0, D ? D.off : 0, sh.deck(s0) + 50), bow = Bo.P(0, Bo.beam(0) / 2, Bo.st[0].h);
       if (name === 'mast') { creak(Bo.top, t0, 1.6, .22, .6); creak(Bo.mb, t0 + .9, 1.2, .16, .8); }
       if (name === 'pole') { thud(sh.at(s0, D ? D.off : 0, sh.soffit(s0)), t0, .5); creak(bow, t0 + .1, .5, .12); }
-      if (name === 'rope') whoosh(deck, t0, .22);
+      if (name === 'rope') rope(deck, t0);
       if (name === 'shout' || name === 'start') {
         const n = name === 'start' ? 1 : 4;
         for (let i = 0; i < n; i++) shout(sh.at(s0 + (Math.random() - .5) * 200, sh.W * Math.random(), sh.deck(s0) + 60), t0 + i * (.18 + Math.random() * .25), 170 + Math.random() * 120, .55);
       }
     },
     get on() { return on; },
-    duck(k) { duck = k; if (ctx && on) master.gain.setTargetAtTime(.9 * k, ctx.currentTime, .5); },   // under the music
+    duck(k) { duck = k; if (ctx && on) master.gain.setTargetAtTime(.9 * k, ctx.currentTime, k < .5 ? .04 : .38); },   // under the music
     probe() {                                              // for tests: how loud the mix is right now (RMS)
       if (!ctx) return null;
       if (!this.an) { this.an = ctx.createAnalyser(); this.an.fftSize = 2048; out.connect(this.an); }
       const b = new Float32Array(this.an.fftSize); this.an.getFloatTimeDomainData(b);
-      return { rms: Math.sqrt(b.reduce((m, v) => m + v * v, 0) / b.length), state: ctx.state, voices: voices.length };
+      return { rms: Math.sqrt(b.reduce((m, v) => m + v * v, 0) / b.length), state: ctx.state, steps,lastSurface,markets:markets.length };
     },
   };
 })();
@@ -1359,23 +1994,26 @@ function dramaBoat(t) {
   const yaw = rad(9) * (1 - smooth(0, 14, x)) - rad(2.5) * Math.sin(Math.PI * smooth(14, 22, x));
   const c = Bo.mid, move = translate([Bo.axis[0] * drift, 0, Bo.axis[1] * drift]);
   const turn = mul(translate([c[0], 0, c[2]]), mul(rotAxis([0, 1, 0], yaw), translate([-c[0], 0, -c[2]])));
+  if (Bo.frame) return { model: mul(move,turn) };
   const lean = rad(-6 + 20 * smooth(5, 16, x));               // the mast, from upright down to where it is painted
   const mb = Bo.mb, d = -(lean - rad(S.boat.mast.lean));
   const mast = mul(translate(mb), mul(rotAxis([Bo.perp[0], 0, Bo.perp[1]], d), translate(mb.map(v => -v))));
   return { model: mul(move, turn), mast };
 }
 // the poles and the rope, as ink lines between the boat and the bridge
-function dramaRopes(D, model, view, ropes) {
-  const Bo = world.boat, sh = world.bridge.sh, x = D.t, C = S.boat.cabin, N = Bo.st.length - 1;
-  const roof = k => Bo.st[k].h + C.wall + C.arch;
-  const poles = [[Bo.P(8, Bo.beam(.15) * .35, Bo.st[8].h + 55), sh.at(D.sNear - 70, D.off, sh.soffit(D.sNear - 70) + 18)],
-                 [Bo.P(20, Bo.beam(.35) * .5, roof(20) + 40), sh.at(D.sNear + 40, D.off, sh.soffit(D.sNear + 40) + 26)]];
-  for (const [i, [a0, b]] of poles.entries()) {
-    const a = xf(model, a0), k = smooth(12 + i * 1.5, 15 + i * 1.5, x) * (1 - smooth(25, 28, x));
-    if (k <= 0) continue;
-    const push = 1 - .04 * Math.abs(Math.sin(x * 3.2 + i));        // the pole shoves, and gives a little
-    const tip = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * k * push);
-    ropes.push([a, tip, [.3, .23, .16, 1], 1.7]);
+function dramaRopes(D, model, ropes) {
+  const Bo = world.boat, sh = world.bridge.sh, x = D.t, C = S.boat.cabin;
+  if (!Bo.frame) {
+    const roof = k => Bo.st[k].h + C.wall + C.arch;
+    const poles = [[Bo.P(8, Bo.beam(.15) * .35, Bo.st[8].h + 55), sh.at(D.sNear - 70, D.off, sh.soffit(D.sNear - 70) + 18)],
+                   [Bo.P(20, Bo.beam(.35) * .5, roof(20) + 40), sh.at(D.sNear + 40, D.off, sh.soffit(D.sNear + 40) + 26)]];
+    for (const [i, [a0, b]] of poles.entries()) {
+      const a = xf(model, a0), k = smooth(12 + i * 1.5, 15 + i * 1.5, x) * (1 - smooth(25, 28, x));
+      if (k <= 0) continue;
+      const push = 1 - .04 * Math.abs(Math.sin(x * 3.2 + i));        // the pole shoves, and gives a little
+      const tip = [0, 1, 2].map(j => a[j] + (b[j] - a[j]) * k * push);
+      ropes.push([a, tip, [.3, .23, .16, 1], 1.7]);
+    }
   }
   // the rope: thrown from the rail, it falls in an arc to the bow and hangs there
   const k = smooth(18, 20.5, x);
@@ -1397,11 +2035,12 @@ function dramaCamera(D) {
   const contact = sh.at(D.sNear, D.off - 40, sh.soffit(D.sNear) - 60), crowd = sh.at(D.sNear, D.off + 60, sh.deck(D.sNear) + 40);
   const keys = [
     [0, D.cam.focus, D.cam.yaw, D.cam.pitch, D.cam.dist],
-    [4, [Bo.mid[0] + Bo.axis[0] * 360, 90, Bo.mid[2] + Bo.axis[1] * 360], H + rad(70), rad(14), 1000],
-    [11, [Bo.mid[0], 120, Bo.mid[2]], H + rad(40), rad(11), 820],
-    [17, contact, H - rad(10), rad(20), 620],
+    [4, [Bo.mid[0] + Bo.axis[0] * 440, 244, Bo.mid[2] + Bo.axis[1] * 440], H + rad(27), rad(19), 1280],
+    [10, [Bo.mid[0]+175, 198, Bo.mid[2]+65], H + rad(1), rad(14), 785],
+    [14, [Bo.mid[0]-190, 173, Bo.mid[2]-75], H - rad(24), rad(16), 835],
+    [17, [contact[0]+85, 211, contact[2]-34], H - rad(18), rad(18), 690],
     [23, crowd, H - rad(55), rad(26), 700],
-    [28, [Bo.mid[0], 150, Bo.mid[2]], H + rad(5), rad(26), 1150],
+    [28, [Bo.mid[0], 180, Bo.mid[2]], H - rad(15), rad(23), 1200],
   ];
   let i = 0; while (i < keys.length - 2 && x > keys[i + 1][0]) i++;
   const [ta, fa, ya, pa, da] = keys[i], [tb, fb, yb, pb, db] = keys[i + 1], k = smooth(ta, tb, x);
@@ -1444,7 +2083,10 @@ function poiAt(P, F) {             // where a seal sits in the world this frame
   const A = P.at || {}, h = A.h ?? 0, sh = world.bridge?.sh, Bo = world.boat;
   if (A.anchor === 'bridge' && sh) return sh.at(sh.L * .5, sh.W / 2, sh.deck(sh.L * .5) + 150);
   if (A.anchor === 'stalls' && sh) return sh.at(sh.L * .28, sh.W * .6, sh.deck(sh.L * .28) + 110);
-  if (A.anchor === 'boat' && Bo?.top) return xf(F.boats[0].mastModel || F.boats[0].model, [Bo.top[0], Bo.top[1] + 40, Bo.top[2]]);
+  if (A.anchor === 'boat' && Bo?.top) {
+    const b = F.boats[0], top = b.top || Bo.top;
+    return xf(b.mastModel || b.model, [top[0],top[1]+32,top[2]]);
+  }
   if (A.tree) { const T = (S.trees || []).find(x => x.id === A.tree); return T ? [T.p[0], T.p[1] + h, T.p[2]] : null; }
   if (A.group) { const team = (S.people || []).filter(p => p.group === A.group && p.p); if (!team.length) return null; const m = mean(team.map(p => p.p)); return [m[0], m[1] + h, m[2]]; }
   if (A.model) { const M = (S.models || []).find(m => m.id === A.model); if (!M?.foot) return null; const c = M.foot.kind === 'disc' ? M.foot.c : mean(M.foot.pts); return [c[0], M.foot.y + h, c[1]]; }
@@ -1454,6 +2096,7 @@ function poiAt(P, F) {             // where a seal sits in the world this frame
 }
 function setupPois() {
   const box = $('#pois');
+  box.replaceChildren();
   POIS = (S.pois || []).filter(P => !P.action || S.drama);
   POIS.forEach((P, i) => {
     const b = document.createElement('button');
@@ -1462,6 +2105,8 @@ function setupPois() {
     b.addEventListener('click', () => openNote(P, i));
     box.append(b); P.el = b;
   });
+}
+function bindNotes() {
   $('#note-close').addEventListener('click', closeNote);
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#note').hidden) closeNote(); });
 }
@@ -1469,6 +2114,16 @@ function openNote(P, i) {
   const n = $('#note');
   $('#note-num').textContent = NUM[i]; $('#note-zh').textContent = P.zh; $('#note-title').textContent = P.title; $('#note-body').textContent = P.body;
   const act = $('#note-act'); act.innerHTML = '';
+  if(compare && !['opening','stop'].includes(P.id)) {
+    const button=document.createElement('button');
+    button.textContent='Compare with scroll'; button.className='link';
+    button.onclick=()=>{
+      const key=P.at.model||P.at.tree||P.at.boat||P.at.anchor||P.at.group;
+      const detail={stalls:'deck-5',trackers:'trackers-43',passage:'gate-platform',gateway:'sun-tavern',sign:'sun-tavern',remedy:'zhao-shop'};
+      closeNote();compare.open(detail[P.id] || key);
+    };
+    act.append(button);
+  }
   if (P.link) { const a = document.createElement('a'); a.href = P.link[0]; a.textContent = P.link[1] + ' →'; a.className = 'link'; act.append(a); }
   if (P.action) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = P.action[1];
@@ -1481,7 +2136,7 @@ function closeNote() {
   POIS.find(P => P.id === id)?.el?.focus();
 }
 function placePois(F, view) {       // project each seal to the screen; hide it while flat, behind the camera or in the mist
-  const show = cam.p > .85 && !(q_drama?.cine);
+  const show = cam.p > .85 && !inspection && !(q_drama?.cine);
   const W = innerWidth, H = innerHeight, far = 3800 + cam.dist * 1.2;
   for (const P of POIS) {
     const p = show ? poiAt(P, F) : null;
@@ -1516,6 +2171,7 @@ function setupMap() {
   const poly = (pts, fill, stroke) => { g.beginPath(); pts.forEach(([x, z], i) => { const [px, py] = P(x, z); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.stroke(); } };
   if (S.river) { poly(S.river, 'rgba(120, 130, 120, .85)'); g.lineWidth = dpr * .8; poly(S.river, null, 'rgba(60, 48, 36, .6)'); }
   for (const b of blockers) poly(b, 'rgba(70, 52, 38, .75)');
+  if (world.stair) poly(world.stair.pts, 'rgba(150, 62, 40, .95)');
   for (const d of decks) poly(d.poly, 'rgba(150, 62, 40, .95)');
   if (world.bridge) {
     const sh = world.bridge.sh, fp = [sh.at(0, 0, 0), sh.at(sh.L, 0, 0), sh.at(sh.L, sh.W, 0), sh.at(0, sh.W, 0)].map(p => [p[0], p[2]]);
@@ -1532,6 +2188,17 @@ function drawMap(view) {
   const { c, ctx, base, P, dpr } = map;
   ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(base, 0, 0);
   const [px, py] = P(P0.x, P0.z);
+  if(trip) {
+    ctx.strokeStyle='#fff2ba';ctx.lineWidth=1.6*dpr;
+    ctx.beginPath();ctx.moveTo(px,py);
+    for(const pt of trip.path) ctx.lineTo(...P(...pt));
+    ctx.stroke();
+    for(const pt of trip.ends) if(pt) {
+      const [x,y]=P(...pt);
+      ctx.fillStyle='#733723';ctx.fillRect(x-3*dpr,y-3*dpr,6*dpr,6*dpr);
+      ctx.strokeRect(x-3*dpr,y-3*dpr,6*dpr,6*dpr);
+    }
+  }
   // the camera's view, a faint wedge from him
   const f = [-Math.sin(view.yaw), Math.cos(view.yaw)], a = Math.atan2(-f[1], f[0]), half = .45;
   ctx.beginPath(); ctx.moveTo(px, py); ctx.arc(px, py, 26 * dpr, a - half, a + half); ctx.closePath();
@@ -1551,41 +2218,69 @@ function resize() {
 }
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
-  if (!window.__world.manual) render(dt, window.__world.time ?? (REDUCED ? 9 : (now - t0) / 1000));
+  if (!window.__world.manual && !changing && !$('#comparison').open && !$('#journal').open) {
+    const elapsed=window.__world.time ?? (now-t0)/1000;
+    render(dt,REDUCED?9:elapsed,true,elapsed);
+  }
   requestAnimationFrame(frame);
 }
-function render(dt, t) {
+function render(dt, t, draw=true, storyTime=t) {
   const aspect = canvas.width / canvas.height;
-  stepDrama(t);
+  if(changing) return;
+  if(!portraitItem) lastClock=t;
+  chat?.frame(dt,t);
+  // Keep the caption clock running even when the ambient motion is frozen.
+  stepDrama(storyTime);
   const onb = porterOnBridge();
-  if (S.drama && !played && cam.p > .9 && onb && onb.s > world.bridge.sh.L * .38 && onb.s < world.bridge.sh.L * .62) { played = true; startDrama(false); }
+  if (!portraitItem && !inspection && !chat?.open && !chat?.errand && !trip?.moving && S.drama && !played && cam.p > .9 && onb && onb.s > world.bridge.sh.L * .38 && onb.s < world.bridge.sh.L * .62) { played = true; startDrama(false); }
   if (!REDUCED) cam.p += (cam.pTarget - cam.p) * (1 - Math.exp(-dt * 1.2)) + Math.sign(cam.pTarget - cam.p) * dt * .04;
   else cam.p = cam.pTarget;
   cam.p = clamp(cam.p, 0, 1);
-  const pos = porterAt(), tgt = cam.focus || [pos[0] + P0.hx * 30, pos[1] + 34, pos[2] + P0.hz * 30];
-  const k = cam.snap ? 1 : 1 - Math.exp(-dt * 4);
+  // Raise the view when framing a whole street, easing back to the porter at close range.
+  const height = 34 + ease(cam.p) * clamp(((cam.eff ?? cam.dist)-1000)/1000, 0, 1) * S.walker.height;
+  // At portrait distances orbit the shoulders, then follow the gaze
+  // forward as the camera pulls back to street scale.
+  const h = S.walker.height;
+  const framing = cam.dist/h*Math.min(1,innerWidth/innerHeight*1.41);
+  const close = world.street ? 1-smooth(2.48,3.8,framing) : 0;
+  const portrait = 1-smooth(.86,2.04,cam.dist/h);
+  const aim = lerp(30, h*(.02+.065*portrait), close);
+  const pos = porterAt(), tgt = cam.focus || [pos[0]+P0.hx*aim,
+    pos[1]+motion.height*(.20+.56*close+.2*portrait)+lerp(height,h*(.46+.39*portrait),close),pos[2]+P0.hz*aim];
+  // Keep the head inside a close frame over the crest of a running jump.
+  const follow=cam.focus ? 4 : 4+close*(5+5*motion.run+6*motion.air);
+  const k = cam.snap ? 1 : 1 - Math.exp(-dt * follow);
   cam.tx += (tgt[0] - cam.tx) * k; cam.ty += (tgt[1] - cam.ty) * k; cam.tz += (tgt[2] - cam.tz) * k; cam.snap = false;
   if (world.solids.length) tunnel(dt);
   const view = viewAt(cam.p, aspect, [cam.tx, cam.ty, cam.tz], cam.p > .5 && !cam.focus ? clearance([cam.tx, cam.ty, cam.tz], dt) : cam.dist);
-  stepPorter(dt, cam.p > .6 ? walkIntent(view) : [0, 0]);
+  if (!portraitItem && !compare?.picking && !inspection && !chat?.open && !q_drama?.cine && !$('#journal').open) {
+    const manual=input.keys.size>0 || Math.hypot(...input.stick)>.05;
+    const guide=cam.p>.9 && cam.pTarget && trip?.steer(dt,manual);
+    stepPorter(dt,guide || (cam.p>.6 ? walkIntent(view) : [0,0]));
+  }
   lastView = view;
   sound.frame(view);
+  if (crowd.length) stepCrowd(dt);
+  if (!draw) return;
 
   const { gl, U } = G;
-  const mistC = S.silk.tone.map(v => Math.min(1, v / 255 * 1.16));
-  gl.uniform1f(U.uTime, t);
+  const e = ease(cam.p);
+  gl.uniform1f(U.uLift, e);
+  const day = DAYLIGHT ? smooth(.22,1,e) : 0;
+  gl.uniform1f(U.uDay, day);
+  const mistC = S.silk.tone.map((v,i) => lerp(Math.min(1, v / 255 * 1.16), [.91, .83, .69][i], e * .8));
+  gl.uniform1f(U.uTime, t); gl.uniform1f(U.uWind, REDUCED ? 0 : t*.86);
   gl.uniform3fv(U.uEye, view.eye); gl.uniform3fv(U.uMist, mistC);
-  const fogEnd = 3800 + cam.dist * 1.2, e = ease(cam.p);
+  const fogEnd = 3600 + cam.dist * .95;
   gl.uniform4f(U.uFog, lerp(1e6, 1300 + cam.dist * .6, e), lerp(2e6, fogEnd, e), lerp(1e6, 2300, e), lerp(2e6, 4200, e));
   gl.uniform2f(U.uViewport, canvas.width / 2, canvas.height / 2);
 
   // what moves this frame: the walkers, the boats, the people, sorted far to near
-  if (crowd.length) stepCrowd(dt);
   const pq = porterQuads(view, t);
   const boats = [];
   if (world.boat) {
     const rock = boatModel(t);
-    if (q_drama && !REDUCED) { const d = dramaBoat(t), m = rock ? mul(d.model, rock) : d.model; boats.push({ Bo: world.boat, model: m, mastModel: mul(m, d.mast), main: true }); }
+    if (q_drama && !REDUCED) { const d = dramaBoat(t), m = rock ? mul(d.model, rock) : d.model; boats.push({ Bo: world.boat, model: m, mastModel: d.mast && mul(m, d.mast), main: true }); }
     else boats.push({ Bo: world.boat, model: rock, main: true });
   }
   const hl = haulNow(t, e), ropes = [];
@@ -1606,11 +2301,59 @@ function render(dt, t) {
     team.sort((p1, p2) => dist2(p1, bow) - dist2(p2, bow));
     let prev = bow; for (const q of team) { ropes.push([prev, q, [.26, .21, .16, 1], .8]); prev = q; }
   }
-  if (q_drama && !REDUCED) dramaRopes(q_drama, boats[0].model, view, ropes);
-  const sprites = standing.map(q => ({ ...q, d: dist2(q.pos, view.eye) - (q.after ? .5 : 0) }));
-  sprites.push({ porter: true, d: dist2(porterAt(), view.eye) });
-  sprites.sort((a, b) => b.d - a.d);
+  if (q_drama && !REDUCED) dramaRopes(q_drama, boats[0].model, ropes);
+  const main = boats[0];
+  if (main?.Bo.frame) {
+    const D = !REDUCED && q_drama, sh = world.bridge.sh;
+    const lower = D ? smooth(5,16,D.t) : 1;
+    main.frame = main.model ? mul(main.model,main.Bo.frame) : main.Bo.frame;
+    main.top = main.Bo.masthead(lower);
+    const inverse = invert4(main.frame);
+    const targets = [-70,40].map(offset=>{
+      const s = (D ? D.sNear : sh.L/2)+offset;
+      return xf(inverse,sh.at(s,D ? D.off : 0,sh.soffit(s)));
+    });
+    const press = [0,1].map(i=>D ? smooth(12+i,15+i,D.t)*(1-smooth(25,28,D.t)) : 0);
+    main.rig = main.Bo.update(REDUCED ? 0 : t,lower,targets,press);
+  }
+  const sprites = world.street ? [...standing,pq.actor] : standing.map(q => ({ ...q, d: dist2(q.pos, view.eye) - (q.after ? .5 : 0) }));
+  if (!world.street) sprites.push({ porter: true, d: dist2(porterAt(), view.eye) });
+  if (!world.street) sprites.sort((a, b) => b.d - a.d);
+  // Fade only a bystander between the portrait camera and the porter.
+  if (close && !cam.focus && cam.p>.9) {
+    const dx=view.eye[0]-pos[0], dz=view.eye[2]-pos[2], reach=Math.hypot(dx,dz)||1;
+    for (const a of standing) {
+      if (a.sw>52*a.scale) continue;
+      const x=a.pos[0]-pos[0], z=a.pos[2]-pos[2];
+      const along=(x*dx+z*dz)/reach;
+      if (along<=0 || along>reach+16*a.scale) continue;
+      const side=Math.abs(x*dz-z*dx)/reach;
+      const y=view.tgt[1]+(view.eye[1]-view.tgt[1])*along/reach;
+      if (y<a.pos[1]-h*.2 || y>a.pos[1]+112*a.scale) continue;
+      a.alpha*=1-close*(1-smooth(.24*h,.48*h,side));
+    }
+  }
+  chat?.update(standing,view,cam.p>.9 && cam.pTarget===1 && !inspection && !q_drama &&
+    $('#note').hidden && $('#about').hidden,dt);
+  if(!portraitItem) subjects=standing;
   const F = { pq, boats, sprites, ropes };
+  if (world.street && cam.p > .02) {
+    pq.actor.look=chat?.look;
+    const bow=q_drama && main?.frame && xf(main.frame,[0,85,0]);
+    const alarm=bow ? smooth(1,12,q_drama.t)*(1-smooth(21,29,q_drama.t)) : 0;
+    for (const [index,a] of sprites.entries()) {
+      if (!a.pedestrian || (REDUCED && a!==pq.actor)) continue;
+      const clock=t+(a===pq.actor ? 0 : index*1.73);
+      react(a,P0,bow,alarm,t,index*1.73,motion.nod);
+      if(a.speaking) a.brow=.52+.32*Math.sin(clock*4.3);
+      a.bones=stridePose(clamp(a.pose[0],-1,1),clamp(a.passing||0,-1,1),
+        a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor ? motion : null);
+      const cycle=clock%4.31;
+      a.blink=smooth(1.64,1.73,cycle)*(1-smooth(1.75,1.88,cycle));
+    }
+    const crew = main?.rig && {shadow:main.Bo.shadow,matrix:main.frame,pose:[0,0,0,0],alpha:1};
+    G.movingSun(crew ? [...sprites,crew] : sprites);
+  }
 
   // the reflection: everything standing, mirrored in the water's plane, drawn at half size for the water to sample
   const reflK = +(params.get('refl') ?? (REDUCED ? .35 : .5));
@@ -1628,35 +2371,51 @@ function render(dt, t) {
   gl.clearColor(...mistC, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(U.uVP, false, new Float32Array(view.vp));
   gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, refl.t);
+  // Fill bank depth before shading the river, which spans the full
+  // painting. Water can then reject fragments hidden by the ground.
+  for (const m of world.banks) G.draw(m, { mode: 1, tex:world.land?.field });
   // the ground
   if (world.water) {
+    if (main?.frame) {
+      const m = main.frame;
+      gl.uniform4f(U.uHull,m[12],m[14],m[0],m[2]);
+      gl.uniform1f(U.uSurge,q_drama && !REDUCED ? 1-smooth(4,16,q_drama.t) : 0);
+    }
     gl.uniform1f(U.uReflK, e > .02 ? reflK * e : 0);
     G.draw(world.water, { mode: 0 });
+    if(day>.01 && world.land?.shore) {
+      gl.depthMask(false);
+      G.draw(world.land.shore,{mode:25,alpha:day});
+      G.batch(world.land.leaves(REDUCED?0:t),{mode:26,alpha:day});
+      gl.depthMask(true);
+    }
     gl.uniform1f(U.uReflK, 0);
   }
-  for (const m of world.banks) G.draw(m, { mode: 1 });
   if (world.walls) G.draw(world.walls, { mode: 2 });
+  if (world.horizon && day>.01) G.draw(world.horizon,{mode:20,shade:S.bank});
   // soft shadows on it: under the bridge, the boats, the buildings and stalls, and everyone's feet
   gl.depthMask(false);
   if (world.bridge) G.batch([world.bridge.shade], { mode: 12, alpha: e * .6 });
   G.batch(world.boxShades, { mode: 12, alpha: e });
   const round = [...world.discShades, ...boats.map(b => ({ corners: b.Bo.shade.corners.map(p => xf(b.model, p)).map(p => [p[0], .5, p[2]]) })),
-    ...standing.filter(q => q.sw).map(q => footShade(q.pos, q.sw, view))];
+    ...standing.filter(q => q.sw).map(q => footShade(q.pos, q.sw*(q.alpha ?? 1), view, q.angle))];
   G.batch(round, { mode: 5, alpha: e });
-  G.quad(pq.shadow, { mode: 5, alpha: e });
+  G.quad(pq.shadow, { mode: 5, alpha: e*(1-.67*motion.air) });
   gl.depthMask(true);
   // the bridge, the buildings, the boats and the people
   drawStanding(F, view);
+  // Far depth keeps the cloud shader off pixels covered by the town.
+  if (day>0) drawSky(G,view,aspect);
   // ink along the edges of what was rebuilt, so its invented sides read as brushwork; none while it is still flat
   if (e > .02) {
     gl.depthMask(false);
     const k = .7 * e;
     if (world.bridge) G.draw(world.bridge.lines, { mode: 13, line: true, color: INK, alpha: k });
     if (world.modelLines) G.draw(world.modelLines, { mode: 13, line: true, color: INK, alpha: k * .85 });
-    for (const b of boats) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
+    for (const b of boats) if (b.Bo.lines) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
     gl.depthMask(true);
   }
-  G.quad(pq.marker, { mode: 6, alpha: e });
+  if (!portraitItem && !inspection && !chat?.open && close < 1) G.quad(pq.marker, { mode: 6, alpha: e*(1-close) });
   if (tapMark) {                    // the spot a tap sent him to, a ring that shrinks as it fades; grey if he cannot go there
     const age = (performance.now() - tapMark.t) / 1000, k = clamp(1 - age / (tapMark.ok ? 1.4 : .7), 0, 1);
     if (k <= 0 || (tapMark.ok && !P0.target && age > .4)) tapMark = null;
@@ -1668,29 +2427,105 @@ function render(dt, t) {
     }
   }
   placePois(F, view);
+  trip?.project(view,cam.p>.9 && !inspection && !q_drama && !chat?.open && !trip.moving);
   // the painting itself, over everything while the scene opens
   const flatA = 1 - clamp((cam.p - .02) / .28, 0, 1);
   if (flatA > 0) { gl.disable(gl.DEPTH_TEST); G.draw(world.sheet, { mode: 8, alpha: flatA }); gl.enable(gl.DEPTH_TEST); }
 
-  window.__world.state = { x: P0.x, z: P0.z, y: P0.y, s: onb?.s ?? null, off: onb?.off ?? null, vel: Math.hypot(P0.vx, P0.vz), p: cam.p, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
+  window.__world.state = { action:motion.action || (motion.run>.1?'run':motion.gait>.05?'walk':'idle'), jump:motion.height, x: P0.x, z: P0.z, y: P0.y, s: onb?.s ?? null, off: onb?.off ?? null, vel: Math.hypot(P0.vx, P0.vz), p: cam.p, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
   drawMap(view);
   document.body.classList.toggle('flat', cam.pTarget === 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------- input
+let inspection = null;
+function inspectBoat(on) {
+  if (!world.boat?.frame || on === !!inspection) return;
+  if (on) {
+    if (q_drama) endDrama();
+    if (!$('#note').hidden) closeNote();
+    stopWalking();
+    inspection = { yaw:cam.yaw, pitch:cam.pitch, dist:cam.dist };
+    const [x,,z] = world.boat.mid;
+    cam.focus = [x,183,z];
+    cam.dist = Math.max(1130, 840 / (innerWidth/innerHeight));
+    cam.pitch = rad(19); cam.yaw = rad(7);
+    cam.held = false; cam.pTarget = 1;
+    P0.target = null;
+    flatLabel();
+  } else {
+    Object.assign(cam,inspection);
+    cam.focus = null; cam.eff = undefined;
+    inspection = null;
+  }
+  cam.snap = true;
+  $('#controls').classList.toggle('inspecting',on);
+  $('#boat-hint').hidden = !on;
+  $('#boat-view').textContent = on ? 'Back to walk' : 'Boat view';
+  $('#boat-view').setAttribute('aria-pressed',String(on));
+}
+
+function minZoom() { return inspection ? 480 : world.street ? S.walker.height*.48 : 240; }
+
+function showRun() {
+  $('#run').setAttribute('aria-pressed',String(input.sprint || input.run));
+}
+function perform(action) {
+  if (portraitItem || compare?.picking || chat?.open || changing || inspection ||
+      q_drama?.cine || $('#journal').open || $('#comparison').open) return;
+  if(!cam.pTarget) { cam.held=false; stepIn(); flatLabel(); }
+  if(action==='run') {
+    input.sprint=!input.sprint;
+    showRun();
+    return;
+  }
+  if(!begin(motion,action)) return;
+  trip?.cancel();
+  if(action==='bow') {
+    P0.target=null; P0.vx=P0.vz=0;
+  } else {
+    P0.swingLv-=.72; P0.swingRv+=.74;
+  }
+}
 function bindInput() {
+  for(const action of ['run','jump','bow']) {
+    $('#'+action).addEventListener('click',e=>{
+      perform(action);
+      if(e.detail) e.currentTarget.blur();
+    });
+  }
+  $('#boat-view').hidden = !world.boat?.frame;
+  $('#boat-view').addEventListener('click', () => {trip?.cancel();inspectBoat(!inspection)});
   const keys = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
   const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
   addEventListener('keydown', e => {
-    if (e.key === 'Shift') input.run = true;
-    if (keys[e.key] && !typing(e) && !e.metaKey && !e.ctrlKey && !e.altKey) { input.keys.add(keys[e.key]); e.preventDefault(); stepIn(); }
+    if (compare?.picking || chat?.open || changing || $('#journal').open || $('#comparison').open) return;
+    if (e.key === 'Escape') inspectBoat(false);
+    if (e.key.toLowerCase()==='e' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e)) {
+      chat?.talk(); return;
+    }
+    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.toLowerCase()==='q' && !e.repeat && !$('#cycle-speaker').hidden) {
+      $('#cycle-speaker').click(); return;
+    }
+    if (e.key === 'Shift') { input.run = true; showRun(); }
+    if (e.key.toLowerCase()==='b' || (e.code==='Space' && !e.target.closest?.('button, a'))) {
+      e.preventDefault();
+      if(!e.repeat) perform(e.code==='Space'?'jump':'bow');
+      return;
+    }
+    if (keys[e.key]) {
+      if(e.target.closest?.('#controls button')) e.target.blur();
+      inspectBoat(false); input.keys.add(keys[e.key]); e.preventDefault(); stepIn();
+    }
   });
-  addEventListener('keyup', e => { if (e.key === 'Shift') input.run = false; if (keys[e.key]) input.keys.delete(keys[e.key]); });
-  addEventListener('blur', () => { input.keys.clear(); input.stick = [0, 0]; input.run = false; });
-  addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * (e.ctrlKey ? .01 : .0015)), 240, 2000); stepIn(); }, { passive: false });
+  addEventListener('keyup', e => { if (e.key === 'Shift') { input.run = false; showRun(); } if (keys[e.key]) input.keys.delete(keys[e.key]); });
+  addEventListener('blur', () => { input.keys.clear(); input.stick = [0, 0]; input.run = false; showRun(); });
+  addEventListener('wheel', e => { if(chat?.open || changing || e.target.closest?.('#about,dialog')) return; e.preventDefault(); cam.dist = clamp(cam.dist * Math.exp(e.deltaY * (e.ctrlKey ? .01 : .0015)), minZoom(), 3000); stepIn(); }, { passive: false });
   // drag to go round; two fingers to come closer or stand back
   const pts = new Map(); let drag = null, pinch = null;
   canvas.addEventListener('pointerdown', e => {
+    if(document.activeElement?.closest('#controls')) document.activeElement.blur();
     pts.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); stepIn();
     if (q_drama?.cine) { q_drama.cine = false; cam.focus = null; }      // taking the camera back
     if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, t: performance.now(), moved: 0 };
@@ -1699,7 +2534,7 @@ function bindInput() {
   canvas.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; cam.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), 240, 2000); return; }
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; cam.dist = clamp(pinch.dist * pinch.d / Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), minZoom(), 3000); return; }
     if (!drag) return;
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
     const kx = 5.5 / Math.max(innerWidth, 600);
@@ -1708,9 +2543,9 @@ function bindInput() {
   });
   const end = e => {
     // a tap, not a drag: walk to the spot on the ground
-    if (e.type === 'pointerup' && drag && pts.size === 1 && drag.moved < 7 && performance.now() - drag.t < 450 && cam.p > .85 && lastView) {
-      const hit = pickGround(lastView, e.clientX, e.clientY);
-      if (hit) { P0.target = hit; P0.stuck = 0; tapMark = { at: hit, t: performance.now(), ok: ground(hit[0], hit[1]) !== null }; }
+    if (!inspection && e.type === 'pointerup' && drag && pts.size === 1 && drag.moved < 7 && performance.now() - drag.t < 450 && cam.p > .85 && lastView) {
+      const hit = !compare?.tap(e.clientX,e.clientY,projectSubject) && !chat?.tap(e.clientX,e.clientY) && pickGround(lastView, e.clientX, e.clientY);
+      if (hit) { trip?.cancel(); P0.target = hit; P0.stuck = 0; tapMark = { at: hit, t: performance.now(), ok: ground(hit[0], hit[1]) !== null }; }
     }
     pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null;
   };
@@ -1727,10 +2562,14 @@ function bindInput() {
   pad.addEventListener('pointermove', e => { if (e.pointerId === padId) padMove(e); });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, () => { padId = null; input.stick = [0, 0]; knob.style.transform = ''; pad.classList.remove('on'); });
   $('#flat').addEventListener('click', () => {
+    trip?.cancel(); stopWalking();
+    inspectBoat(false);
     cam.held = cam.pTarget === 1; cam.pTarget = cam.held ? 0 : 1;
     flatLabel();
   });
   $('#watch').addEventListener('click', () => {
+    trip?.cancel(); stopWalking();
+    inspectBoat(false);
     if (q_drama?.cine) { endDrama(); return; }
     cam.held = false; cam.pTarget = 1; flatLabel();
     played = true; q_drama = null; startDrama(true); watchLabel(true);
@@ -1767,52 +2606,69 @@ function setupPage() {
   if (Pg.zh) $('#top h1 .zh').textContent = Pg.zh;
   if (Pg.en) $('#top h1 .en').textContent = Pg.en;
   if (Pg.loader) { $('#loader .seal').textContent = Pg.loader[0]; $('#loader p').textContent = Pg.loader[1]; }
-  if (Pg.text) { const a = $('#about'); a.replaceChildren(...Pg.text.map(s => { const p = document.createElement('p'); p.textContent = s; return p; })); }
-  if (!S.drama) $('#watch').hidden = true;
+  if (Pg.text) { const a = $('#about-text'); a.replaceChildren(...Pg.text.map(s => { const p = document.createElement('p'); p.textContent = s; return p; })); }
+  if(!PAINTED) {
+    const hint=document.createElement('p');
+    hint.textContent='Tap a speech bubble or press E to talk. The conversations are imagined. Open Journey to walk between districts or follow a story. Compare pairs the 3D view with details from the scroll.'+
+      (SCENE==='bridge'?' Ask the boatman in blue near the foot of the bridge to point you to the tea seller.':'');
+    $('#about-text').append(hint);
+  }
+  $('#watch').hidden = !S.drama;
 }
 async function start() {
   window.__world = { ready: false };
   canvas = $('#gl');
   try { G = createGL(canvas); } catch (e) { $('#loader p').textContent = 'This needs WebGL 2, which this browser does not provide. A recent Chrome, Edge, Firefox or Safari will show it.'; console.error(e); return; }
-  try { const r = await fetch(`${BASE}/scene.json`); if (!r.ok) throw new Error(r.status); S = await r.json(); }
-  catch (e) { $('#loader p').innerHTML = 'There is no 3D view of that scene. <a href="index.html">Back to the scroll</a>'; console.error(e); return; }
-  setupPage();
-  const pre = { premultiplyAlpha: 'premultiply' }, raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-  const jobs = [['paint', S.paint.files[0], pre, {}], ['paint2', S.paint.files[1], pre, {}], ['masks', S.masks.file, raw, {}], ['tone', S.tone.file, raw, { mip: false }],
-    ['silk', S.silk.file, pre, { repeat: true }], ['water', (S.water || S.silk).file, pre, { repeat: true }],
-    ...(S.depth ? [['depth', S.depth.file, raw, { nearest: true, mip: false }]] : []),
-    ...(S.bridge ? [['face', S.bridge.face.file, pre, {}], ['soffit', S.bridge.soffit_tex.file, pre, { repeat: true }], ['deck', S.bridge.deck_tex.file, pre, { repeat: true }]] : []),
-    ...S.walker.pieces.map(P => ['w-' + P.id, P.file, pre, {}]), ...(S.crowd?.people || []).map(C => ['c-' + C.id, C.file, pre, {}]), ...(S.sprites ? [['sprites', S.sprites.file, pre, {}]] : [])];
-  const bmps = await Promise.all(jobs.map(([, f, o]) => bitmap(`${BASE}/${f}`, o)));
-  jobs.forEach(([k, , , o], i) => { tex[k] = G.texture(bmps[i], o); });
-  const { gl, U } = G;
-  ['paint', 'masks', 'tone', 'silk', 'water'].forEach((k, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[k]); });
-  gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, tex.paint2);
-  if (tex.depth) { gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, tex.depth); gl.uniform2f(U.uDepthRange, ...S.depth.range); }
-  gl.uniform3f(U.uMap, S.map.a, S.map.s, S.map.c); gl.uniform4f(U.uRegion, ...S.region);
-  gl.uniform2f(U.uSilkSize, ...S.silk.size); gl.uniform2f(U.uWaterSize, ...(S.water || S.silk).size);
-  world = buildWorld();
-  setupHome();
-  gl.uniform3fv(U.uHome, HOME.dir);
-  setupGround();
-  gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
-  setupPorter();
-  if (S.crowd) setupCrowd();
-  setupWalks();
-  setupPois();
-  resize(); addEventListener('resize', () => { resize(); setupMap(); });
-  setupMap();
+  speech=dialogue(playing=>{ speaking=playing; mix(); });
+  try { install(await loadDistrict(SCENE)); }
+  catch(e) { $('#loader p').innerHTML='Unable to load the 3D view. <a href="index.html">Back to the scroll</a>';console.error(e);return; }
+  if(trip) compare=comparison(getSubjects,photograph,()=>{
+    trip.cancel();stopWalking();endDrama();
+    $('#about').hidden=true;
+    $('#about-btn').setAttribute('aria-expanded','false');
+    inspectBoat(false);
+    cam.p=cam.pTarget=1; cam.held=false; flatLabel();
+  });
+  bindNotes();
+  addEventListener('resize',()=>{resize();setupMap()});
   bindInput();
-  if (params.has('flat')) { cam.held = true; flatLabel(); }
+  if (params.has('boat') && world.boat?.frame) { inspectBoat(true); cam.p = 1; }
+  else if (params.has('meet') && world.street) {
+    cam.p=cam.pTarget=1; cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
+    cam.yaw=SCENE==='bridge'?rad(34):HOME.yaw; cam.pitch=rad(16); cam.snap=true;
+    // A view into the circle of listeners from its open side.
+    if(SCENE==='tavern' && params.get('meet')==='storyteller') {
+      const [x,,z]=S.trees.find(t=>t.id==='storyteller').p;
+      if(placePorter(x+85,z-277)) {
+        P0.hx=0; P0.hz=1;
+        cam.yaw=0; cam.pitch=rad(17);
+        cam.dist=S.walker.height*Math.max(4.6,3.16*innerHeight/innerWidth);
+      }
+    }
+  }
+  else if ((params.has('porter') || params.has('portrait')) && world.street) {
+    // Face downhill on the arch so the approach is visible behind him.
+    if (world.bridge && porterOnBridge()) { P0.hx *= -1; P0.hz *= -1; }
+    cam.yaw = Math.atan2(P0.hx,-P0.hz)+rad(37);
+    cam.pitch = rad(12);
+    cam.dist = S.walker.height*Math.max(2.84,1.85*innerHeight/innerWidth);
+    if (params.has('portrait')) {
+      cam.yaw-=rad(13);
+      cam.pitch=rad(4);
+      cam.dist=S.walker.height*Math.max(.64,.43*innerHeight/innerWidth);
+    }
+    cam.pTarget = cam.p = 1;
+    cam.snap = true;
+  }
+  else if (params.has('flat')) { cam.held = true; flatLabel(); }
   else setTimeout(stepIn, REDUCED ? 0 : 1500);
-  // the music and the scene's own sounds: each a little quieter while the other plays
-  const mix = () => { music.level(sound.on ? .6 : .85); sound.duck(music.on ? .75 : 1); };
   music.onChange(mix); music.setup();
   $('#sound').addEventListener('click', mix);
   Object.assign(window.__world, {
     ready: true,
     // recordings: __world.manual = true stops the clock; tick(dt, t, keys) then draws one frame
-    tick: (dt, t, keys = []) => { input.keys = new Set(keys); render(dt, t); },
+    // Advance locomotion between captured frames without submitting redundant GPU work.
+    tick: (dt, t, keys = [], draw=true) => { input.keys = new Set(keys); render(dt, t,draw); },
     set: o => {
       const sh = world.bridge?.sh;
       if ('s' in o && sh) { const q = sh.at(o.s, o.off ?? sh.W / 2, 0); placePorter(q[0], q[2]); }
@@ -1828,8 +2684,188 @@ async function start() {
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
     drama: (cine = false, at = 0) => { played = true; q_drama = null; startDrama(cine); q_drama.from = at; },
-    info: () => ({ scene: SCENE, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
+    info: () => ({ scene: SCENE, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
   });
-  requestAnimationFrame(now => { last = t0 = now; document.body.classList.add('ready'); frame(now); });
+  requestAnimationFrame(now => {
+    last=t0=now; document.body.classList.add('ready'); frame(now);
+    if(trip && params.has('story')) trip.quest.open();
+    else if(trip && params.has('journey')) $('#journey').click();
+  });
+}
+
+let speaking=false;
+function mix() {
+  music.level(speaking ? .078 : sound.on ? .32 : .43);
+  sound.duck(speaking ? .32 : music.on ? .82 : 1);
+}
+function stopWalking() {
+  Object.assign(motion,newMotion());
+  P0.target=null; P0.vx=P0.vz=0; tapMark=null;
+  P0.swingL=P0.swingLv=P0.swingR=P0.swingRv=0;
+  input.keys.clear(); input.stick=[0,0]; input.run=false; showRun();
+}
+function meet([x,,z]) {
+  const dx=x-P0.x,dz=z-P0.z,d=Math.hypot(dx,dz)||1;
+  P0.hx=dx/d; P0.hz=dz/d;
+  cam.yaw=Math.atan2(-dx,dz)+.38; cam.pitch=.28;
+  cam.dist=S.walker.height*Math.max(4.25,3.35*innerHeight/innerWidth);
+  cam.eff=undefined; cam.snap=true;
+}
+async function cross(id,side) {
+  if(changing) return;
+  changing=true;
+  const curtain=$('#crossing');
+  const tracks=[95,80,73,51,18,11,5];
+  curtain.style.setProperty('--from',tracks[places.indexOf(SCENE)]+'%');
+  curtain.style.setProperty('--to',tracks[places.indexOf(id)]+'%');
+  curtain.querySelector('span').textContent=names[places.indexOf(id)];
+  curtain.hidden=false;
+  try {
+    const [pack]=await Promise.all([loadDistrict(id),new Promise(resolve=>setTimeout(resolve,REDUCED?0:800))]);
+    endDrama(); inspectBoat(false);
+    $('#note').hidden=$('#about').hidden=$('#errand').hidden=true;
+    $('#about-btn').setAttribute('aria-expanded','false');
+    stopWalking();
+    G.release(); refl=null; tex={}; crowd.length=0;
+    walking.people.clear();walking.trees.clear();walking.haul=null;
+    cam.focus=null; cam.held=false; played=false;
+    SCENE=id;
+    install(pack,side);
+    flatLabel();
+    const url=new URL(location.href);
+    url.searchParams.set('scene',id);
+    for(const key of ['meet','portrait','boat','flat','porter','journey','story']) url.searchParams.delete(key);
+    history.replaceState(null,'',url);
+    sound.district();
+  } catch(error) {
+    console.error(error);
+    trip.cancel();
+    $('#travel-error').hidden=false;
+    setTimeout(()=>$('#travel-error').hidden=true,4000);
+    Object.assign(P0,{x:trip.home[0],z:trip.home[1]});
+    placePorter(P0.x,P0.z);
+  } finally {
+    changing=false; last=performance.now();
+    render(0,(last-t0)/1000);
+    curtain.hidden=true;
+  }
+}
+async function loadDistrict(id) {
+  const base='assets/world/'+id;
+  const r=await fetch(base+'/scene.json',{cache:'no-cache'});
+  if(!r.ok) throw Error('Missing district '+id);
+  const S=await r.json();
+  const pre = { premultiplyAlpha: 'premultiply' }, raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+  const jobs = [['paint', S.paint.files[0], pre, {}], ['paint2', S.paint.files[1], pre, {}], ['masks', S.masks.file, raw, {}], ['tone', S.tone.file, raw, { mip: false }],
+    ['silk', S.silk.file, pre, { repeat: true }], ['water', (S.water || S.silk).file, pre, { repeat: true }],
+    ...(S.depth ? [['depth', S.depth.file, raw, { nearest: true, mip: false }]] : []),
+    ...(S.bridge ? [['face', S.bridge.face.file, pre, {}], ['soffit', S.bridge.soffit_tex.file, pre, { repeat: true }], ['deck', S.bridge.deck_tex.file, pre, { repeat: true }]] : []),
+    ...(PAINTED ? [...S.walker.pieces.map(P => ['w-' + P.id, P.file, pre, {}]), ...(S.crowd?.people || []).map(C => ['c-' + C.id, C.file, pre, {}]), ...(S.sprites ? [['sprites', S.sprites.file, pre, {}]] : [])] : [])];
+  const names = DAYLIGHT ? ['wood','stone','tile','linen'] : [];
+  const bmps = await Promise.all([...jobs.map(([, f, o]) => bitmap(`${base}/${f}`, o)),
+    ...names.map(name=>bitmap(`assets/materials/${name}.png`,raw))]);
+  return {S,jobs,bmps};
+}
+function install(pack,side) {
+  const {jobs,bmps}=pack;
+  S=pack.S; setupPage();
+  jobs.forEach(([k, , , o], i) => { tex[k] = G.texture(bmps[i], o); });
+  const { gl, U } = G;
+  for (let i=0;i<4;i++) {
+    gl.activeTexture(gl.TEXTURE0+12+i);
+    gl.bindTexture(gl.TEXTURE_2D,DAYLIGHT ? G.texture(bmps[jobs.length+i],{repeat:true}) : tex.silk);
+  }
+  ['paint', 'masks', 'tone', 'silk', 'water'].forEach((k, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[k]); });
+  gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, tex.paint2);
+  if (tex.depth) { gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, tex.depth); gl.uniform2f(U.uDepthRange, ...S.depth.range); }
+  gl.uniform3f(U.uMap, S.map.a, S.map.s, S.map.c); gl.uniform4f(U.uRegion, ...S.region);
+  gl.uniform2f(U.uSilkSize, ...S.silk.size); gl.uniform2f(U.uWaterSize, ...(S.water || S.silk).size);
+  bmps.forEach(b=>b.close?.());
+  world = buildWorld();
+  setupHome();
+  gl.uniform3fv(U.uHome, HOME.dir);
+  setupGround();
+  if (DAYLIGHT) world.horizon=buildHorizon(G,CENTRE,SCENE,S.bank);
+  if (DAYLIGHT) {
+    gl.activeTexture(gl.TEXTURE5);
+    world.festival=festival(G,S);
+    gl.uniform2fv(U.uFieldCenter,CENTRE);
+    world.land=landscape(G,SCENE,S,world,CENTRE,mulberry(319));
+  }
+  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770));
+  gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
+  setupPorter();
+  chat=null;
+  $('#boat-view').hidden=!world.boat?.frame;
+  if(world.street) {
+    $('#explore').hidden=false;
+    trip??=journey(P0,cam,ground,cross,()=>{
+      stopWalking();inspectBoat(false);endDrama();
+      if(!$('#note').hidden) closeNote();
+      $('#about').hidden=true;
+      $('#about-btn').setAttribute('aria-expanded','false');
+    },meet);
+    const id=residents[places.indexOf(SCENE)], sh=world.bridge?.sh;
+    const witness=S.people?.find(p=>p.sprite===id);
+    const position=witness ? sh.at(witness.s,sh.W*witness.w,sh.deck(witness.s)) : S.trees.find(t=>t.id===id).p.slice();
+    trip.setup(SCENE,position,S.walker.height,side);
+    // Test the sightline to the speaker and the short route from the player.
+    const blocked=([x,y,z],eye)=>{
+      for(const [u,h,v] of [eye,[P0.x,P0.y+.8*S.walker.height,P0.z]]) {
+        for(let j=1;j<10;j++) {
+          const a=lerp(x,u,j/10), b=lerp(z,v,j/10);
+          const top=lerp(y+S.walker.height*.83,h,j/10);
+          if(world.solids.some(m=>!m.cull && top>m.lo && top<m.hi && inPoly(a,b,m.pts))) return true;
+        }
+      }
+      return false;
+    };
+    const visit=id=>{
+      const sh=world.bridge.sh;
+      const person=S.people.find(p=>p.sprite===id);
+      const s=person.s-(id===seller?74:98);
+      const stop=sh.at(s,sh.W/2,sh.deck(s));
+      P0.target=[stop[0],stop[2]]; P0.stuck=0;
+      cam.yaw=rad(34); cam.pitch=rad(16);
+      cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
+      cam.eff=undefined;
+    };
+    chat=conversations(SCENE,cam,P0,S.walker.height,REDUCED,blocked,()=>{
+      trip.cancel(true); stopWalking();
+    },visit,(event,pos)=>sound.trade(event,pos),speech,trip);
+  }
+  if(S.crowd) setupCrowd();
+  setupWalks();
+  // The drover waits for visitors while the rest of the train walks past.
+  if(SCENE==='road') walking.trees.delete(S.trees.findIndex(t=>t.id==='driver'));
+  setupPois(); resize(); setupMap();
+}
+let compare,subjects=[],portraitItem,lastClock=0;
+async function getSubjects() {
+  const life=await fetch('life/world-'+SCENE+'.json').then(r=>r.json());
+  return catalogue(SCENE,S,world,life,subjects);
+}
+function projectSubject({center,size}) {
+  const [x,y,z]=center,m=lastView.vp,w=m[3]*x+m[7]*y+m[11]*z+m[15];
+  const [u,v]=window.__world.project(center);
+  return [u,v,innerHeight*size/(w*(innerWidth<innerHeight?1.86:1.38))];
+}
+function photograph(item,target,zoom) {
+  const saved={...cam},view=lastView;
+  const w=canvas.width,h=canvas.height,crop=Math.min(w/1.25,h);
+  const fov=rad(w<h?50:38);
+  const actor=subjects.find(a=>(a.source||a.npc)===item.key);
+  const close=item.group==='People and street life';
+  portraitItem=item;
+  Object.assign(cam,{focus:item.center,p:1,pTarget:1,snap:true,eff:undefined,
+    yaw:close && actor ? actor.angle+Math.PI/2+.24 : item.key==='boat'?.15:HOME.yaw,
+    pitch:close?.14:.43,dist:item.size*h/(crop*2*Math.tan(fov/2)*zoom)});
+  try {
+    render(0,lastClock);
+    target.getContext('2d').drawImage(canvas,(w-crop*1.25)*.5,(h-crop)*.5,crop*1.25,crop,0,0,target.width,target.height);
+  } finally {
+    portraitItem=null;
+    Object.assign(cam,saved); lastView=view;
+  }
 }
 start();

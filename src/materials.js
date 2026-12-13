@@ -1,9 +1,9 @@
+import { detailShader } from './finishes.js';
 // Four dielectric surfaces. Texture coordinates are in the rest frame so
 // grain follows the hull, and cloth follows the bones as each joint turns.
-export const materials = `
+export const surfaceTools = `
 uniform sampler2D uWood, uStone, uTile, uLinen;
-in vec3 vRest;
-in vec4 vSurface;
+
 
 // Build a tangent frame from the actual UV gradients, including mirrored
 // patches. Collapsed UVs (caps, undersides) retain the geometric normal.
@@ -32,12 +32,24 @@ vec3 specularBRDF(vec3 N, vec3 L, vec3 V, float rough, float f0) {
   return vec3(f*d*g*nl);
 }
 
+${detailShader}
+`;
+export const materials = `
+in vec3 vRest;
+in vec4 vSurface;
+${surfaceTools}
 void surfaceLight(inout vec3 N,inout vec3 pigment,out float rough,out float f0) {
   rough=0.; f0=.036;
   vec2 uv;
   vec4 map;
   float bump=1., contrast=1.;
   bool person=(uMode==16 || uMode==18) && vPaintDepth<0.;
+#ifdef STUDY_DETAIL
+  if (person && vSurface.z>19.5) {
+    studyFinish(vSurface.z,vRest,N,pigment,rough,f0);
+    return;
+  }
+#endif
   if (person && vSurface.z>5.5) {
     // Fine directional hair over a broader mottled undercoat. Rest-space
     // sampling keeps the pattern attached to a moving shoulder or fetlock.

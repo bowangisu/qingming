@@ -93,6 +93,9 @@ function hull(m) {
     m.box(x,103,z,21,6,9,oak);
     for(let i=0;i<3;i++) m.rod([x,89+3*i,z],[x,91+3*i,z],7,cord);
   }
+}
+
+function steering(m) {
   // Through-bolts and a transverse beam on the inside of the bow.
   m.box(8,91,0,11,9,104,woodDark);
   for(const z of [-39,-20,0,20,39]) m.rod([-1,91,z],[-5,91,z],2.2,iron);
@@ -165,6 +168,9 @@ function cabin(m) {
     m.box(x+4*sign,141,0,7,9,127,tar);
     m.box(x+4*sign,73,0,7,7,45,elm);
   }
+}
+
+function deckGear(m) {
   // A pair of rolled mats tied down beside the roof walk.
   for(const x of [447,464]) {
     m.rod([x,165,-63],[x,165,-12],8.1,buff,8.1,10);
@@ -361,7 +367,7 @@ function tackle(m,team,angle,targets,t,pressure) {
 
 // Fit a straight keel between the ends of the painted waterline. The
 // near edge in the scroll includes the curve of the hull in perspective.
-export function buildGrainBoat(G,spec,map,castHull=true) {
+export function buildGrainBoat(G,spec,map,castHull=true,blender=null) {
   const unproject=([u,v])=>{const z=(map.c-v)/map.s;return [u-map.a*z,0,z];};
   const bow=unproject(spec.waterline[0]), stern=unproject(spec.waterline.at(-1));
   const along=unit(minus(stern,bow)), across=[-along[2],0,along[0]];
@@ -376,7 +382,8 @@ export function buildGrainBoat(G,spec,map,castHull=true) {
     return {x,z,t,h:sheer(t*length)};
   });
   const m=sculpture(), shadow=sculpture();
-  hull(m); cabin(m); rigFittings(m);
+  if (!blender) { hull(m); cabin(m); }
+  steering(m); deckGear(m); rigFittings(m);
   const faces={near:sculpture(),far:sculpture(true)};
   const team=crew(m,shadow,faces);
   const faceMesh=f=>G.mesh(f.vertices,f.indices,false,false,f.surface);
@@ -403,7 +410,7 @@ export function buildGrainBoat(G,spec,map,castHull=true) {
     return rig;
   }
   const shade={corners:[[0,-1],[length,-1],[0,1],[length,1]].map(([x,s])=>world([x,.5,s*103]))};
-  return {frame,mesh,heads,smallHeads,update,crewCount:team.count,shadow:G.mesh(shadow.vertices,shadow.indices),
+  return {frame,mesh,blender,heads,smallHeads,update,crewCount:team.count,shadow:G.mesh(shadow.vertices,shadow.indices),
     axis,perp,mid:world([length/2,0,0]),P,beam,st,shade,len:length,
     mb:world(hinge),top:world(plus(hinge,[Math.sin(rake),Math.cos(rake),0],mastLength)),
     masthead:k=>world(plus(hinge,[Math.sin(rake*k),Math.cos(rake*k),0],mastLength))};

@@ -8,7 +8,7 @@
 // painted bridge, stretched between its curves; the porter and the crowd walk in world space. The scene
 // opens as the painting, flat, and lifts into 3D.
 
-import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, wallPlan } from './construction.js';
+import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls, wallPlan } from './construction.js';
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
 import { buildStreet, companions } from './street.js';
@@ -29,6 +29,7 @@ import { music } from './music.js';
 const params = new URLSearchParams(location.search);
 const PAINTED = params.has('painted'); // retain the cut-paper interpretation for comparison
 const DAYLIGHT = !PAINTED && !params.has('classic');
+const BLENDER = DAYLIGHT && params.get('blender')!=='off';
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still');
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -174,6 +175,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return v / .9375; }
 
+${BLENDER && params.get('blender')!=='first' ? '#define STUDY_DETAIL' : ''}
 ${materials}
 ${daylight}
 ${earthShader}
@@ -606,7 +608,7 @@ function createGL(canvas) {
   function mesh(verts, idx, dynamic = false, painted = false, surface = null) {
     const vao = own('VertexArray',gl.createVertexArray()); gl.bindVertexArray(vao);
     const vb = own('Buffer',gl.createBuffer()); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, verts instanceof Float32Array ? verts : new Float32Array(verts), dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     const attrs = [[0, 3, 0], [1, 2, 12], [2, 3, 20]];
     if (painted) attrs.push([3, 1, 32]);
     for (const [loc, n, off] of attrs) {
@@ -615,8 +617,9 @@ function createGL(canvas) {
     if (surface?.length) {
       const buffer=own('Buffer',gl.createBuffer());
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-      const values=new Float32Array(verts.length/2);
-      values.set(surface);
+      const exact=surface instanceof Float32Array && surface.length===verts.length/2;
+      const values=exact ? surface : new Float32Array(verts.length/2);
+      if(!exact) values.set(surface);
       gl.bufferData(gl.ARRAY_BUFFER,values,gl.STATIC_DRAW);
       gl.enableVertexAttribArray(4);
       gl.vertexAttribPointer(4,4,gl.FLOAT,false,0,0);
@@ -821,11 +824,11 @@ function triangulate(pts) {
 
 let S, G, tex = {}, world, chat, trip, speech, changing=false;
 
-function buildWorld() {
+function buildWorld(studies) {
   const B = S.bank, riv = S.river, X0 = S.region[0] - 4400, X1 = S.region[2] + 4200;
   const far = 7000, flat = (pts, y, nrm = [0, 1, 0]) => pts.flatMap(([x, z]) => [x, y, z, 0, 0, ...nrm]);
   const all = [[X0, -far], [X1, -far], [X1, 2000 + far], [X0, 2000 + far]];
-  if (!riv) return { water: null, walls: null, banks: [G.mesh(flat(all, B), [0, 1, 2, 0, 2, 3])], ...buildStanding() };
+  if (!riv) return { water: null, walls: null, banks: [G.mesh(flat(all, B), [0, 1, 2, 0, 2, 3])], ...buildStanding(studies) };
   // the river's two edges, carried on straight past the outline so the banks reach the mist
   // the outline runs east along the near (south) edge to its easternmost point, then back west along the far edge
   const k = riv.reduce((m, p, i) => (p[0] > riv[m][0] ? i : m), 0) + 1, last = riv.length - 1;
@@ -846,17 +849,31 @@ function buildWorld() {
       wi.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); run += l;
     }
   }
-  return { water, banks, edges:[south,north], walls: G.mesh(wv, wi), ...buildStanding() };
+  return { water, banks, edges:[south,north], walls: G.mesh(wv, wi), ...buildStanding(studies) };
 }
 // what stands on the ground: the bridge, boats, buildings and stalls, their shadows, and the painting laid flat
-function buildStanding() {
+function buildStanding(studies) {
   const frame = timberFrame();
   const bridge = S.bridge ? buildBridge() : null;
-  if (bridge) frameBridge(bridge.sh, frame.beam);
-  const boat = S.boat ? (PAINTED ? buildBoat(S.boat) : buildGrainBoat(G,S.boat,S.map,DAYLIGHT)) : null;
+  if (bridge) {
+    bridge.blender=studies.get('bridge');
+    if (!bridge.blender) frameBridge(bridge.sh, frame.beam);
+  }
+  const boat = S.boat ? (PAINTED ? buildBoat(S.boat) : buildGrainBoat(G,S.boat,S.map,DAYLIGHT,studies.get('boat'))) : null;
   const boats = (S.boats || []).map((Bt, i) => ({ ...buildBoat(Bt), spec: Bt, phase: i * 2.1 + 1 }));
   // houses, sheds, awnings, umbrellas: painted meshes from the bake, and their plain timbers
-  const dressed = (S.models || []).map(m => dressModel(m, frame.beam));
+  const dressed = (S.models || []).map(m => {
+    const studyHall=studies.get(m.id);
+    if(!studyHall) return dressModel(m,frame.beam);
+    const low=timberFrame();
+    const hall=dressModel(m,low.beam);
+    const beams=low.indices.length ? G.mesh(low.vertices,low.indices,false,false,low.surface) : null;
+    const [[x,z],,[u,v]]=m.foot.pts;
+    const base=m.id==='gate-tower' ? S.bank : m.foot.y;
+    const center=[(x+u)/2,(base+m.arch.y[2])/2,(z+v)/2];
+    const radius=Math.hypot(u-x,v-z,m.arch.y[2]-base)/2+190;
+    return {...hall,edges:[],studyHall:{mesh:studyHall,beams,center,radius}};
+  });
   const stair = gateStair(S.models || [], frame.beam);
   const timbers = frame.indices.length ? G.mesh(frame.vertices, frame.indices,false,false,frame.surface) : null;
   const models = dressed.map(Md => {
@@ -864,6 +881,7 @@ function buildStanding() {
     for (let i = 0; i < n; i++) v.push(Md.pos[i * 3], Md.pos[i * 3 + 1], Md.pos[i * 3 + 2], Md.uv[i * 2], Md.uv[i * 2 + 1], Md.nrm[i * 3], Md.nrm[i * 3 + 1], Md.nrm[i * 3 + 2], Md.paintDepth[i]);
     const style = { house: 1, shop: 2, brick: 3, thatch: 4, mat: 5, boards: 6 }[Md.arch?.style] || 0;
     const out = { id: Md.id, shade: Md.shade, mesh: n ? G.mesh(v, Md.idx, false, true) : null, cull: !!Md.cull, arch: style, archY: Md.arch ? [...Md.arch.y, Md.arch.bay] : [0, 0, 0, 80] };
+    if (Md.studyHall) out.studyHall=Md.studyHall;
     if (Md.plain && Md.id !== 'plank-bridge') {
       const P = Md.plain, m = P.pos.length / 3, w = [];
       for (let i = 0; i < m; i++) w.push(P.pos[i * 3], P.pos[i * 3 + 1], P.pos[i * 3 + 2], P.uv[i * 2], P.uv[i * 2 + 1], P.nrm[i * 3], P.nrm[i * 3 + 1], P.nrm[i * 3 + 2]);
@@ -898,6 +916,9 @@ function buildStanding() {
     if (Md.foot?.kind !== 'box' || !Md.pos.length || !['house', 'traced'].includes(Md.kind)) continue;
     let hi = -1e9; for (let i = 1; i < Md.pos.length; i += 3) hi = Math.max(hi, Md.pos[i]);
     const eave = Md.arch.y[1];
+    if (Md.open && studies.has(Md.id)) {
+      for(const pts of shopWalls(Md)) solids.push({pts,lo:Md.foot.y,hi:eave});
+    }
     if (!Md.open) solids.push({ pts: wallPlan(Md), lo: Md.foot.y, hi: eave });
     // The roof can project beyond the wall or cover an entirely open shed.
     const roof = Md.kind === 'traced' ? [0,1,4,5].map(i => [Md.pos[3*i], Md.pos[3*i+2]]) : Md.foot.pts;
@@ -1346,6 +1367,7 @@ function setupGround() {
   // (a wall, a well); and the plank bridges that carry him over the water
   blockers = [];
   for (const Md of S.models || []) {
+    if(Md.open && world.studies?.has(Md.id)) blockers.push(...shopWalls(Md));
     const f = Md.foot; if (!f || f.kind !== 'box' || Md.open || !['house', 'traced', 'table', 'block'].includes(Md.kind)) continue;   // open sheds: walk in
     if (Math.abs(f.y - S.bank) > 5) continue;                       // up on something else: a gate tower on its platform
     blockers.push(wallPlan(Md));
@@ -1667,6 +1689,7 @@ function inView(vp,mirrored) {
 
 function drawStanding(F, view, mirrored = false) {
   const { gl } = G, Bm = world.bridge;
+  const visible=inView(view.vp,mirrored);
   if (world.land && cam.p>.04) {
     const {slope,stones,reeds,posts,groves}=world.land;
     if(groves && cam.p>.48) G.draw(groves,{mode:23});
@@ -1675,12 +1698,23 @@ function drawStanding(F, view, mirrored = false) {
     if (posts) G.draw(posts,{mode:18});
     if (reeds) G.draw(reeds,{mode:22});
   }
-  if (Bm) {
+  if (Bm?.blender && cam.p>.02 && !mirrored) {
+    G.draw(Bm.blender,{mode:18});
+  } else if (Bm) {
     G.draw(Bm.front, { tex: tex.face, shade: 1 }); G.draw(Bm.back, { tex: tex.face, shade: .9 });
     G.draw(Bm.deckTop, { tex: tex.deck, shade: 1 }); G.draw(Bm.under, { tex: tex.soffit, shade: .78 });
   }
   if (world.timbers && cam.p > .02) G.draw(world.timbers, { mode: 15 });
   for (const Mo of world.models) {
+    if(Mo.studyHall && cam.p>.02) {
+      const hall=Mo.studyHall;
+      if(!visible(hall)) continue;
+      if(!mirrored && (portraitItem?.key===Mo.id || dist2(view.eye,hall.center)<3600**2)) {
+        G.draw(hall.mesh,{mode:18});
+        continue;
+      }
+      if(hall.beams) G.draw(hall.beams,{mode:15});
+    }
     // masonry seen from inside is seen through. The picture is mirrored (FLIP), so its outward faces wind the other
     // way on screen, unless the reflection mirrors it back
     if (Mo.cull) { gl.enable(gl.CULL_FACE); gl.frontFace(mirrored ? gl.CCW : gl.CW); }
@@ -1690,7 +1724,10 @@ function drawStanding(F, view, mirrored = false) {
     if (Mo.plain) G.draw(Mo.plain, { mode: 10, color: Mo.color });
   }
   for (const b of F.boats) {
+    // The leaning mast crosses the tea counter in the storefront portrait.
+    if (b.main && portraitItem?.key==='teahouse') continue;
     if (b.rig) {
+      if (b.Bo.blender) G.draw(b.Bo.blender, {mode:18, model:b.frame});
       G.draw(b.Bo.mesh, { mode: 18, model: b.frame });
       const close=!mirrored && dist2(view.eye,b.Bo.mid)<950*950;
       G.draw(close ? b.Bo.heads : b.Bo.smallHeads, {mode:18,model:b.frame});
@@ -1708,7 +1745,6 @@ function drawStanding(F, view, mirrored = false) {
   for (const r of F.ropes) rope(r[0], r[1], view, r[2] || [.3, .24, .18, 1], r[3] || .9);
   if (world.street) {
     if (cam.p < .02) return;
-    const visible = inView(view.vp,mirrored);
     if (world.street.displays) G.draw(world.street.displays,{mode:16});
     const signs=world.festival?.signs;
     if(signs) {
@@ -1719,13 +1755,18 @@ function drawStanding(F, view, mirrored = false) {
     for (const a of F.sprites) {
       if (!visible(a) || a.alpha<=0) continue;
       if(portraitItem && portraitItem.group!=='Architecture' &&
+        !(portraitItem.group==='Boats' && (a.key==='grain' || a.key==='barge' || a.source==='boatman')) &&
         (a.source||a.npc)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
       G.setRig(a);
       gl.uniform4fv(G.U.uPose,a.pose);
       if(a.step) gl.uniform2fv(G.U['uHoof[0]'],a.step);
       if (a.footing) gl.uniform3fv(G.U.uFooting,a.footing);
       const distance2=dist2(view.eye,a.center)/(a.scale*a.scale);
-      const mesh=(a.speaking || (a.mount && portraitItem?.key===a.source)) && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
+      const study=world.studies?.get(a.source??a.npc);
+      const vessel=a.key==='grain' || a.key==='barge';
+      const closeUp=a.speaking || ((a.mount || vessel) && portraitItem?.key===a.source);
+      const mesh=study && !mirrored && (closeUp || distance2<(vessel?2700:550)**2) ? study :
+        closeUp && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
       G.draw(mesh,{mode:16,model:a.matrix,alpha:a.alpha});
       if(world.festival && (a.cup || (a===F.pq.actor && chat.carrying))) {
         // Follow the articulated wrist or the swinging pannier. Keep the
@@ -2427,7 +2468,7 @@ function render(dt, t, draw=true, storyTime=t) {
   if (e > .02) {
     gl.depthMask(false);
     const k = .7 * e;
-    if (world.bridge) G.draw(world.bridge.lines, { mode: 13, line: true, color: INK, alpha: k });
+    if (world.bridge && !world.bridge.blender) G.draw(world.bridge.lines, { mode: 13, line: true, color: INK, alpha: k });
     if (world.modelLines) G.draw(world.modelLines, { mode: 13, line: true, color: INK, alpha: k * .85 });
     for (const b of boats) if (b.Bo.lines) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
     gl.depthMask(true);
@@ -2702,7 +2743,7 @@ async function start() {
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
     drama: (cine = false, at = 0) => { played = true; q_drama = null; startDrama(cine); q_drama.from = at; },
-    info: () => ({ scene: SCENE, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
+    info: () => ({ scene: SCENE, studies:[...(world.studies?.keys()||[])], L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
   });
   requestAnimationFrame(now => {
     last=t0=now; document.body.classList.add('ready'); frame(now);
@@ -2781,9 +2822,21 @@ async function loadDistrict(id) {
     ...(S.bridge ? [['face', S.bridge.face.file, pre, {}], ['soffit', S.bridge.soffit_tex.file, pre, { repeat: true }], ['deck', S.bridge.deck_tex.file, pre, { repeat: true }]] : []),
     ...(PAINTED ? [...S.walker.pieces.map(P => ['w-' + P.id, P.file, pre, {}]), ...(S.crowd?.people || []).map(C => ['c-' + C.id, C.file, pre, {}]), ...(S.sprites ? [['sprites', S.sprites.file, pre, {}]] : [])] : [])];
   const names = DAYLIGHT ? ['wood','stone','tile','linen'] : [];
+  // Load district models in parallel with the district textures. Existing
+  // geometry remains available for reflections, distant LODs and load failures.
+  const studies = BLENDER ? loadStudies(id,S) : [];
   const bmps = await Promise.all([...jobs.map(([, f, o]) => bitmap(`${base}/${f}`, o)),
     ...names.map(name=>bitmap(`assets/materials/${name}.png`,raw))]);
-  return {S,jobs,bmps};
+  return {S,jobs,bmps,studies:await studies};
+}
+async function loadStudies(id,scene) {
+  try {
+    const {districtStudies}=await import('./landmarks.js');
+    return await districtStudies(id,scene,params.get('blender')==='first');
+  } catch(e) {
+    console.warn('Procedural fallback',e);
+    return [];
+  }
 }
 function install(pack,side) {
   const {jobs,bmps}=pack;
@@ -2800,7 +2853,13 @@ function install(pack,side) {
   gl.uniform3f(U.uMap, S.map.a, S.map.s, S.map.c); gl.uniform4f(U.uRegion, ...S.region);
   gl.uniform2f(U.uSilkSize, ...S.silk.size); gl.uniform2f(U.uWaterSize, ...(S.water || S.silk).size);
   bmps.forEach(b=>b.close?.());
-  world = buildWorld();
+  const uploaded=new Map(), studies=new Map();
+  for(const [key,m] of pack.studies) {
+    if(!uploaded.has(m)) uploaded.set(m,G.mesh(m.vertices,m.indices,false,false,m.surface));
+    studies.set(key,uploaded.get(m));
+  }
+  world=buildWorld(studies);
+  if(studies.size) world.studies=studies;
   setupHome();
   gl.uniform3fv(U.uHome, HOME.dir);
   setupGround();
@@ -2811,7 +2870,7 @@ function install(pack,side) {
     gl.uniform2fv(U.uFieldCenter,CENTRE);
     world.land=landscape(G,SCENE,S,world,CENTRE,mulberry(319));
   }
-  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770));
+  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770));
   gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
   setupPorter();
   chat=null;
@@ -2875,10 +2934,32 @@ function photograph(item,target,zoom) {
   const fov=rad(w<h?50:38);
   const actor=subjects.find(a=>(a.source||a.npc)===item.key);
   const close=item.group==='People and street life';
+  const building=S.models.find(m=>m.id===item.key);
+  const shop=building?.arch?.style==='shop' || (SCENE==='grain' && ['tea-shed','upper-shed','hall'].includes(item.key));
+  const gate=item.key==='gate-platform';
+  let focus=item.center, size=item.size, yaw=HOME.yaw, pitch=.43;
+  if(shop) {
+    const [[x,z],[u,v], [a,b]]=building.foot.pts;
+    const [ground,,ridge]=building.arch.y;
+    focus=[(x+a)/2,(ground+ridge)/2,(z+b)/2];
+    size=Math.max(size*1.14,(ridge-ground)*1.6);
+    yaw=Math.atan2(v-z,u-x)+(item.key==='thatched-shed'?Math.PI:0)+.22;
+    pitch=.16;
+  } else if(gate) {
+    focus=[6937,455,0]; size=1420; yaw=.8; pitch=.29;
+  } else if(item.key==='gate-tower') {
+    size*=1.12; pitch=.24;
+  } else if(actor?.mount) { yaw=actor.angle+.30; pitch=.14; }
+  else if(close && actor) { yaw=actor.angle+Math.PI/2+.24; pitch=.14; }
+  else if(item.key==='boat') yaw=.15;
+  else if(actor && item.group==='Boats') {
+    yaw=actor.angle+Math.PI-.36; pitch=.31;
+    if(actor.key==='grain') focus=[focus[0],152*actor.scale,focus[2]];
+    size=745*actor.scale;
+  }
   portraitItem=item;
-  Object.assign(cam,{focus:item.center,p:1,pTarget:1,snap:true,eff:undefined,
-    yaw:actor?.mount ? actor.angle+.30 : close && actor ? actor.angle+Math.PI/2+.24 : item.key==='boat'?.15:HOME.yaw,
-    pitch:close?.14:.43,dist:item.size*h/(crop*2*Math.tan(fov/2)*zoom)});
+  Object.assign(cam,{focus,p:1,pTarget:1,snap:true,eff:undefined,
+    yaw,pitch,dist:size*h/(crop*2*Math.tan(fov/2)*zoom)});
   try {
     render(0,lastClock);
     target.getContext('2d').drawImage(canvas,(w-crop*1.25)*.5,(h-crop)*.5,crop*1.25,crop,0,0,target.width,target.height);

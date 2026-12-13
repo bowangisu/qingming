@@ -379,3 +379,19 @@ export function gateStair(models, beam) {
     return Math.min(top, g+(z-foot)*rise/run);
   } };
 }
+
+// A walk-in river shop has a clear central aisle and a projecting counter
+// on either side. Use the same local coordinates as build_landmarks.shop.
+export function shopWalls(m) {
+  const [a,b,,d]=m.foot.pts;
+  const w=Math.hypot(...sub(b,a));
+  const bays=Math.min(5,Math.max(2,Math.round(w/m.arch.bay)));
+  const half=48*bays, door=96*Math.floor(bays/2)+48-half;
+  const sign=m.id==='thatched-shed' ? -1 : 1;
+  const point=(x,z)=>add(add(a,sub(b,a),.5+sign*x/(2*half)),sub(d,a),.5+sign*z/180);
+  const box=(x,z,u,v)=>[point(x,z),point(u,z),point(u,v),point(x,v)];
+  const walls=[box(-half,54,half,95),box(-half-5,-97,-half+12,90),box(half-12,-97,half+5,90)];
+  if(door-24>-half) walls.push(box(-half,-108,door-21,-67));
+  if(door+48<half) walls.push(box(door+21,-108,half,-67));
+  return walls;
+}

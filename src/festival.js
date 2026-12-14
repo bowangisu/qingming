@@ -104,6 +104,16 @@ vec3 boatWake(vec3 c,vec2 p,float movement) {
   float side=abs(dot(rel,vec2(-uHull.w,uHull.z)));
   if(along<0. || along>1450. || side>500.) return c;
   float broken=noise(p*.056-uTime*.47);
+#ifdef MORNING
+  // Foam curls around the shoulder of the hull. The beam at the
+  // waterline is narrower than the deck above it.
+  float w=clamp(along/790.,0.,1.);
+  float shoulder=43.+52.*pow(max(sin(3.14159*w),0.),.57)+9.*w;
+  float crest=side-shoulder-6.*broken;
+  float turbulent=noise(vec2(along*.176-uTime*1.6,side*.34+broken*1.9));
+  float lace=exp(-abs(crest)*.109)*smoothstep(.24,.83,turbulent);
+  c=mix(c,vec3(.78,.826,.732),lace*(.43+.51*movement)*(1.-smoothstep(142.,652.,along)));
+#endif
   float bow=side-42.-.36*along;
   float stern=side-53.-.27*(along-765.);
   float ripple=sin(bow*.33+uTime*2.9+broken*2.);

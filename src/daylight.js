@@ -2,21 +2,40 @@
 // Horizontal displacement of the sun per unit of height, shared by the
 // shadow projection, highlights and atmosphere.
 export const sunSlope = [1.06,-1.11];
+// Side light along the approach, front light on the shopfronts.
+export function morningSlope(scene) {
+  if(scene==='gate') return [1.19,-.64];
+  if(scene==='tavern') return [-.91,-1.02];
+  if(scene==='grain') return [-1.16,-.76];
+  return [.98,1.065];
+}
 
 export const daylight = `
 uniform float uDay;
 uniform highp sampler2DShadow uSkyDepth;
 uniform vec3 uSkyMap;
+#ifdef MORNING
+uniform vec3 sunDir;
+#else
 const vec3 sunDir = normalize(vec3(${sunSlope[0]},1.,${sunSlope[1]}));
+#endif
 
 vec3 horizon(vec3 ray) {
   float warm = pow(max(0.,dot(ray,sunDir)),5.);
+#ifdef MORNING
+  return vec3(.844,.835,.799)+vec3(.166,.116,.063)*warm;
+#else
   return vec3(.90,.862,.763) + vec3(.142,.071,.013)*warm;
+#endif
 }
 
 vec3 sky(vec3 ray) {
   float h = max(0.,ray.y), mu = max(0.,dot(ray,sunDir));
+#ifdef MORNING
+  vec3 colour = mix(horizon(ray),vec3(.36,.512,.631),1.-exp(-4.5*h));
+#else
   vec3 colour = mix(horizon(ray),vec3(.352,.591,.719),1.-exp(-7.7*h));
+#endif
   // A high veil of broken cloud with a warm forward-scattering lobe.
   vec2 layer = ray.xz / (h+.055);
   float cloud = fbm(layer*vec2(.83,1.35)+13.);
@@ -41,8 +60,18 @@ float openness() {
 // A soft shoulder rolls the brightest patches into ivory while preserving
 // the dark ink. Work in approximately linear light up to this point.
 vec3 printLight(vec3 energy) {
+#ifdef MORNING
+  // Smooth film-like highlight rolloff in linear light. Retain a faint
+  // cool skylight response in the deepest timber and fabric shadows.
+  vec3 x=max(vec3(0.),energy*.81);
+  vec3 mapped=(x*(2.51*x+.03))/(x*(2.43*x+.59)+.14);
+  vec3 c=sqrt(max(mapped,vec3(0.)));
+  float y=dot(c,vec3(.2126,.7152,.0722));
+  return clamp(mix(vec3(y),c,.82)+vec3(.034,.043,.054)*(1.-y),0.,1.);
+#else
   vec3 excess = max(energy-.62,vec3(0.));
   return sqrt(clamp(energy-excess+excess/(1.+excess*2.38),.0,1.));
+#endif
 }
 
 vec3 daylightAt(vec3 pigment, float sun) {
@@ -50,6 +79,9 @@ vec3 daylightAt(vec3 pigment, float sun) {
   vec3 N = vNrm / max(.0001,length(vNrm));
   // Orient double-sided timber strips toward the viewer.
   if (uMode==18 && vPaintDepth>=0. && dot(V,N)<0.) N=-N;
+#ifdef MORNING
+  if(uMode==18 && vSurface.z==35. && dot(V,N)<0.) N=-N;
+#endif
   float rough, f0;
   surfaceLight(N,pigment,rough,f0);
   float skyLight = openness();
@@ -57,6 +89,12 @@ vec3 daylightAt(vec3 pigment, float sun) {
   vec3 ambient = mix(vec3(.35,.29,.22),vec3(.411,.572,.83),hemi);
   ambient *= .38+.62*skyLight;
   vec3 amber = vec3(1.39,1.103,.762);
+#ifdef MORNING
+  vec3 bounce=mix(vec3(.29,.247,.20),vec3(.355,.49,.675),hemi);
+  // Reflected river light reaches the underside of the bridge.
+  ambient=bounce*(.52+.48*skyLight);
+  amber=vec3(1.95,1.54,1.05);
+#endif
   float diffuse = max(0.,dot(N,sunDir));
   float rim = pow(1.-clamp(abs(dot(N,V)),0.,1.),3.);
   vec3 H = normalize(V+sunDir);
@@ -64,29 +102,66 @@ vec3 daylightAt(vec3 pigment, float sun) {
   vec3 reflected = vec3(0.);
   if (uMode == 0) {
     // Water already contains reflected radiance.
+#ifdef MORNING
+    return pigment*mix(vec3(.55,.65,.76),vec3(1.),sun)*(.80+.20*skyLight);
+#else
     return pigment * mix(vec3(.54,.64,.72),vec3(1.),sun) * (.72+.28*skyLight);
+#endif
   }
-  if ((uMode==16 || uMode==18) && vPaintDepth<0.) {
+  bool soft=(uMode==16 || uMode==18) && vPaintDepth<0.;
+#ifdef MORNING
+  // The imported wooden structures share the signed colour format of
+  // the figures. Only skin, garments and fur need wrapped lighting.
+  soft=soft && vSurface.z<29.5;
+#endif
+  if (soft) {
     // Broad, wrapped response on skin and a grazing sheen on cloth.
     diffuse = max(0.,(dot(N,sunDir)+.24)/1.24);
+#ifdef MORNING
+    ambient += vec3(.084,.073,.059);
+    pigment *= vec3(.94,.935,.93);
+#else
     ambient += vec3(.226,.189,.143);
+#endif
     // Gentle reflected light under the brow and around the folds.
     ambient += vec3(.117,.089,.058)*max(dot(N,V),0.);
     reflected = vec3(.08,.052,.031)*pow(glint,24.) + rim*vec3(.127,.091,.06)*(.3+.7*diffuse);
   } else if (uMode==17 || uMode==22) {
     diffuse = .33+.67*abs(dot(N,sunDir));
     pigment *= vec3(.82,1.02,.94);
+#ifdef MORNING
+    if(uMode==17 && vSurface.z==30.) {
+      pigment*=vec3(.81,.59,.54);
+      diffuse=max(0.,dot(N,sunDir));
+    }
+    if(uMode==17 && vUV.y==1.) {
+      pigment*=vec3(.84,.72,.72);
+      // Willow leaves transmit the backlight through their thin edges.
+      diffuse=.10+.79*abs(dot(N,sunDir));
+      reflected=vec3(.09,.116,.035)*pow(max(0.,dot(-V,sunDir)),4.);
+    }
+#endif
   } else if (uMode==18 || uMode==15 || uMode==3) {
     // Weathered wood is rough on dry surfaces, glossier near the river.
     float wet = 1.-smoothstep(1.,26.,vPos.y);
     reflected = vec3(.105,.077,.052)*pow(glint,mix(14.,68.,wet))*(.5+wet*2.);
+#ifdef MORNING
+    if(vSurface.z==30.||vSurface.z==31.) {
+      pigment*=vec3(.99,.965,.96);
+      ambient+=vec3(.112,.129,.131)*(1.-hemi);
+    }
+#else
     pigment *= vec3(1.02,.957,.87);
+#endif
   } else if (uMode==9 && uArch>0 && N.y>.32) {
     pigment *= vec3(.715,.819,.956);
     reflected = vec3(.105,.085,.066)*pow(glint,19.);
   }
   // Cool indirect light in the recesses balances the warm silk source.
   ambient *= vec3(.84,.936,1.15);
+#ifdef MORNING
+  if (vSurface.z==32.) rough=max(.72,rough);
+#endif
   if (rough>0.) {
     reflected=amber*specularBRDF(N,sunDir,V,rough,f0);
     // Broad sky reflection and grazing fibre sheen in open shade.
@@ -107,6 +182,33 @@ vec3 daylightAt(vec3 pigment, float sun) {
 vec3 riverLight(vec3 wash, float n) {
   vec3 V = normalize(uEye-vPos);
   vec2 p = vPos.xz;
+#ifdef MORNING
+  // Choppy cross-stream wavelets and a finer layer of capillary ripples.
+  // Filter the high frequencies as the projected pixel footprint grows.
+  float riverTime=uTime;
+  vec2 q=vec2(.84*p.x-.54*p.y,.54*p.x+.84*p.y);
+  float aa=1.-smoothstep(1.4,7.,length(fwidth(p)));
+  vec2 large=vec2(noise(q*vec2(.024,.059)+riverTime*vec2(.27,.32)),
+                  noise(q*vec2(.063,.032)-riverTime*vec2(.12,.46)))-.5;
+  vec2 fine=vec2(noise(q*vec2(.15,.39)+riverTime*vec2(.52,1.25)),
+                 noise(q*vec2(.27,.13)-riverTime*vec2(.39,.95)))-.5;
+  vec2 slope=.24*large+.104*aa*fine;
+  vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+  vec3 ray=reflect(-V,normal);
+  float f=pow(1.-clamp(dot(normal,V),0.,1.),4.);
+  vec3 env=mix(horizon(ray),vec3(.49,.624,.71),smoothstep(.0,.6,ray.y));
+  if(uReflK>0.) {
+    vec2 base=gl_FragCoord.xy/(2.*uViewport);
+    vec2 distortion=vec2(slope.x*.069,slope.y*.174);
+    vec4 r=texture(uRefl,clamp(base+distortion,.001,.999));
+    env=mix(env,r.rgb/max(.001,r.a),r.a*min(1.,uReflK*2.));
+  }
+  float spec=max(dot(ray,sunDir),0.);
+  vec3 bed=mix(vec3(.123,.222,.219),vec3(.279,.359,.313),n);
+  vec3 water=mix(bed,env,.195+.755*f);
+  return water+vec3(1.,.867,.66)*(.094*pow(spec,16.)+.84*pow(spec,310.))+
+         .043*aa*fine.x+.031*large.y;
+#else
   float t = uTime;
   float a = dot(p,vec2(.021,.095)) + t*1.68 + n*12.;
   float b = dot(p,vec2(-.103,.042)) - t*1.02 + n*9.;
@@ -128,6 +230,7 @@ vec3 riverLight(vec3 wash, float n) {
   vec3 result = mix(body,environment,.265+.68*fresnel);
   return result + vec3(1.,.835,.56)*(.51*glint+.11*pow(max(0.,dot(R,sunDir)),12.))
          + .035*sin(a+4.*chop.y);
+#endif
 }
 `;
 

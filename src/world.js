@@ -12,7 +12,9 @@ import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls,
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
 import { buildStreet, companions } from './street.js';
-import { daylight, sunSlope, drawSky, buildHorizon } from './daylight.js';
+import { renderQuality } from './quality.js';
+import { districtMarket, drawMarket, wharfRoute } from './morning.js';
+import { daylight, sunSlope, morningSlope, drawSky, buildHorizon } from './daylight.js';
 import { festival, react, windShader, riverShader } from './festival.js';
 import { catalogue,comparison } from './compare.js';
 import { journey } from './journey.js';
@@ -30,6 +32,8 @@ const params = new URLSearchParams(location.search);
 const PAINTED = params.has('painted'); // retain the cut-paper interpretation for comparison
 const DAYLIGHT = !PAINTED && !params.has('classic');
 const BLENDER = DAYLIGHT && params.get('blender')!=='off';
+const quality=renderQuality(params);
+const MORNING=BLENDER && params.get('blender')!=='first' && quality.mode!=='original';
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches || params.has('still');
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -86,9 +90,19 @@ void main() {
       }
       local=(bone*vec4(local,1.)).xyz;
       normal=mat3(bone)*normal;
+    } else if (uMode==18 && joint==7.) {
+      float weight=smoothstep(0.,165.,local.x);
+      float phase=uWind*2.9-local.x*.068+uModel[3].z*.033;
+      local.z+=weight*13.*sin(phase);
+      local.y+=weight*6.*cos(phase*.76);
+      normal.x+=weight*.42*cos(phase);
     } else if (uMode == 17) {
+      if (aUV.y==1.) {
+        vec2 q=local.xz+uModel[3].xz;
+        local.xz+=vec2(7.,3.)*breeze(q)*sin(.026*local.y-uWind*1.52);
+      }
       float extent = smoothstep(170.,750.,local.y);
-      local.xz += extent * vec2(14.,6.) * breeze(local.xz)*(1.+.37*sin(local.y*.028-uWind*2.8));
+      local.xz += extent * vec2(14.,6.) * breeze(local.xz+uModel[3].xz)*(1.+.37*sin(local.y*.028-uWind*2.8));
     } else if (uMode==16 && joint>=8. && joint<=13.) {
       local=animalPose(local,joint,side);
       if (aSurface.z>5.5) vPigment*=mix(vec3(.73,.69,.66),vec3(1.13,1.10,1.05),uPose.w);
@@ -153,6 +167,7 @@ uniform vec3 uMist;
 uniform highp sampler2DShadow uSun, uMoving;
 uniform mat4 uSunVP;
 uniform float uLift;
+uniform bool uReflection;
 uniform vec4 uFog;        // distance fog start, end; fade round the scene's centre, start, end
 uniform vec2 uCenter;
 uniform float uTime, uAlpha, uShade;
@@ -176,6 +191,7 @@ float noise(vec2 p) {
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= .5; } return v / .9375; }
 
 ${BLENDER && params.get('blender')!=='first' ? '#define STUDY_DETAIL' : ''}
+${MORNING ? '#define MORNING' : ''}
 ${materials}
 ${daylight}
 ${earthShader}
@@ -287,6 +303,15 @@ float sunlight() {
   return mix(lit, 1., smoothstep(.46,.5,edge));
 }
 vec3 mist(vec3 col, float a) {
+#ifdef MORNING
+  // Distortion and minification remove the high-frequency finish from
+  // reflections. Shade silhouettes without a second material / shadow pass.
+  if(uReflection) {
+    vec3 N=vNrm/max(length(vNrm),.0001);
+    vec3 lit=col*(vec3(.53,.57,.61)+vec3(.54,.44,.32)*max(0.,dot(N,sunDir)));
+    return mix(lit,vec3(.77,.789,.78),fogf());
+  }
+#endif
   float sun = uLift > .01 ? sunlight() : 1.;
   vec3 shadow = mix(vec3(.68,.7,.75), vec3(1.), sun);
   vec3 lit = col * mix(vec3(1.), shadow * vec3(1.11,1.13,1.16), uLift);
@@ -296,11 +321,21 @@ vec3 mist(vec3 col, float a) {
   float d = length(ray);
   vec3 air = horizon(ray/d);
   float haze = max(fogf(),1.-exp(-.000091*max(0.,d-310.)));
+#ifdef MORNING
+  float depth=max(0.,d-max(540.,uFog.x-1580.));
+  float veil=1.-exp(-.000000065*depth*depth);
+  haze=max(fogf(),veil);
+  air=mix(air,vec3(.754,.786,.799),.32*smoothstep(60.,590.,vPos.y));
+#endif
   if (uMode<=2) haze=max(haze,smoothstep(2070.,3530.,length(vPos.xz-uCenter)));
   if(uMode==23) {
     // Soften distant architecture and keep it behind the camera on zoom-out.
     if(dot(ray.xz,vPos.xz-uCenter)<0.) discard;
+#ifdef MORNING
+    haze=max(haze,.31+.55*smoothstep(640.,3400.,d));
+#else
     haze=max(haze,.32+.43*smoothstep(350.,2650.,d));
+#endif
     if(vUV.y>5.5) {
       vec3 N=normalize(vNrm);
       vec2 uv=vec2(vPos.x+.72*vPos.z,vPos.y-.39*vPos.z);
@@ -309,10 +344,22 @@ vec3 mist(vec3 col, float a) {
       if(dab+.42*edge<.51) discard;
       float wash=fbm(uv*.025);
       col=vPigment*(.46+.16*N.y+.47*wash+.52*dab);
+#ifdef MORNING
+      // Break up distant foliage with gaps at the tips of the branches.
+      if(dab+.56*edge<.658+.06*wash) discard;
+      col*=vec3(.61,.705,.689);
+#endif
       return mix(col,air,haze);
     }
   }
-  return mix(original,mix(daylightAt(col,sun),air*a,haze),uDay);
+  vec3 exposed=daylightAt(col,sun);
+#ifdef MORNING
+  // Mix atmospheric scattering in linear light so the morning veil is
+  // strongest on distant silhouettes and spares highlights.
+  return mix(original,sqrt(mix(exposed*exposed,air*air*a,haze)),uDay);
+#else
+  return mix(original,mix(exposed,air*a,haze),uDay);
+#endif
 }
 
 void main() {
@@ -510,6 +557,10 @@ void main() {
         float catchlight=1.-smoothstep(.055,.098+aa,length(st-vec2(-.106,.099)));
         col+=vec3(.61,.57,.53)*catchlight;
       }
+#ifdef MORNING
+      if(uMode==18 && uShade>1.5 && vSurface.z==35. && vPigment.r>vPigment.g*1.8)
+        col=vec3(.88,.694,.423);
+#endif
     } else if (uMode == 18) {
       float streaks = noise(vUV*vec2(.045,1.35));
       col *= (.9 + .18*streaks) * (.63+.37*smoothstep(0.,36.,vPos.y));
@@ -567,14 +618,14 @@ function createGL(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: true, preserveDrawingBuffer: params.has('shot') });
   if (!gl) throw new Error('WebGL2 is not available in this browser');
   // Keep the context, main shader and reusable quad across district boundaries.
-  let resources=[];
+  const resources=new Map();
   function own(kind,object) {
-    resources.push(()=>gl['delete'+kind](object));
+    resources.set(object,kind);
     return object;
   }
   function release() {
-    for(const dispose of resources) dispose();
-    resources=[]; bm=null; cap=0; bv=null; movingPass=null;
+    for(const [object,kind] of resources) gl['delete'+kind](object);
+    resources.clear(); bm=null; cap=0; bv=null; movingPass=null;
     gl.activeTexture(gl.TEXTURE0);
   }
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
@@ -668,7 +719,7 @@ function createGL(canvas) {
   }
   let movingPass;
   // Static orthographic shadow projections with height as the depth axis.
-  function bakeSun(meshes, [cx, cz], radius) {
+  function bakeSun(meshes, [cx, cz], radius, instances=[]) {
     const size = 2048;
     function projection(dx,dz) {
       return new Float32Array([
@@ -676,7 +727,8 @@ function createGL(canvas) {
         0, 1/radius, 0, 0, -cx/radius, -cz/radius, .9, 1,
       ]);
     }
-    const vp = projection(...(DAYLIGHT ? sunSlope : [.4375,-.6875]));
+    const slope=MORNING ? morningSlope(SCENE) : DAYLIGHT ? sunSlope : [.4375,-.6875];
+    const vp = projection(...slope);
     function depthTarget(unit,resolution) {
       const depth = own('Texture',gl.createTexture()), fb = own('Framebuffer',gl.createFramebuffer());
       gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, depth);
@@ -712,6 +764,12 @@ function createGL(canvas) {
       for (const m of meshes) if (m) {
         gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0);
       }
+      for(const item of instances) {
+        gl.uniformMatrix4fv(model,false,item.model);
+        gl.bindVertexArray(item.mesh.vao);
+        gl.drawElements(gl.TRIANGLES,item.mesh.n,gl.UNSIGNED_INT,0);
+      }
+      gl.uniformMatrix4fv(model,false,I4);
     };
     cast(vp);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
@@ -748,12 +806,19 @@ function createGL(canvas) {
     };
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.useProgram(prog); gl.uniformMatrix4fv(U.uSunVP, false, vp);
+    if(MORNING) {
+      const [x,z]=slope, len=Math.hypot(x,1,z);
+      gl.uniform3f(U.sunDir,x/len,1/len,z/len);
+    }
     gl.uniform3f(U.uSkyMap,cx,cz,1/radius);
     gl.deleteShader(vs); gl.deleteShader(fs);
   }
   // an offscreen picture (the reflection), with its own depth
   function target(w, h, old) {
-    if (old) { gl.deleteTexture(old.t); gl.deleteRenderbuffer(old.rb); gl.deleteFramebuffer(old.fb); }
+    if (old) {
+      gl.deleteTexture(old.t); gl.deleteRenderbuffer(old.rb); gl.deleteFramebuffer(old.fb);
+      resources.delete(old.t); resources.delete(old.rb); resources.delete(old.fb);
+    }
     const t = own('Texture',gl.createTexture()); gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t);   // its own unit
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -772,7 +837,7 @@ function createGL(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER, quadMesh.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, quadVerts);
     draw(quadMesh, { mode: 4, ...o });
   }
-  resources=[]; // quadMesh belongs to the whole session
+  resources.clear(); // quadMesh belongs to the whole session
   return { release, gl, U, setRig, texture, mesh, update, bakeSun, movingSun: actors => movingPass(actors), draw, quad, batch, lines, target };
 }
 
@@ -861,8 +926,14 @@ function buildStanding(studies) {
   }
   const boat = S.boat ? (PAINTED ? buildBoat(S.boat) : buildGrainBoat(G,S.boat,S.map,DAYLIGHT,studies.get('boat'))) : null;
   const boats = (S.boats || []).map((Bt, i) => ({ ...buildBoat(Bt), spec: Bt, phase: i * 2.1 + 1 }));
+  for(const b of boats) {
+    b.bounds={center:b.mid,radius:b.len*.65+b.spec.beam+Math.max(180,b.spec.mast?.height||0)};
+  }
   // houses, sheds, awnings, umbrellas: painted meshes from the bake, and their plain timbers
   const dressed = (S.models || []).map(m => {
+    if(SCENE==='tavern' && studies.has('prop/parasol') && m.foot?.kind==='disc') {
+      return {...m,pos:[],edges:[],plain:null};
+    }
     const studyHall=studies.get(m.id);
     if(!studyHall) return dressModel(m,frame.beam);
     const low=timberFrame();
@@ -882,6 +953,14 @@ function buildStanding(studies) {
     const style = { house: 1, shop: 2, brick: 3, thatch: 4, mat: 5, boards: 6 }[Md.arch?.style] || 0;
     const out = { id: Md.id, shade: Md.shade, mesh: n ? G.mesh(v, Md.idx, false, true) : null, cull: !!Md.cull, arch: style, archY: Md.arch ? [...Md.arch.y, Md.arch.bay] : [0, 0, 0, 80] };
     if (Md.studyHall) out.studyHall=Md.studyHall;
+    else if (Md.foot && Md.pos.length) {
+      const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
+      for(let i=0;i<Md.pos.length;i++) {
+        const k=i%3;
+        lo[k]=Math.min(lo[k],Md.pos[i]);hi[k]=Math.max(hi[k],Md.pos[i]);
+      }
+      out.bounds={center:lo.map((x,k)=>(x+hi[k])/2),radius:Math.hypot(...lo.map((x,k)=>x-hi[k]))/2+190};
+    }
     if (Md.plain && Md.id !== 'plank-bridge') {
       const P = Md.plain, m = P.pos.length / 3, w = [];
       for (let i = 0; i < m; i++) w.push(P.pos[i * 3], P.pos[i * 3 + 1], P.pos[i * 3 + 2], P.uv[i * 2], P.uv[i * 2 + 1], P.nrm[i * 3], P.nrm[i * 3 + 1], P.nrm[i * 3 + 2]);
@@ -1246,17 +1325,21 @@ function treeQuads(view, t, e) {
     const [x0, y0, x1, y1] = A.rects[T.sprite], h = y1 - y0, [ax, ay] = T.anchor;
     const sway = REDUCED ? 0 : T.sway * (Math.sin(t * .9 + i * 2) + .4 * Math.sin(t * 2.3 + i));
     let bob = REDUCED ? 0 : (T.bob || 0) * Math.max(0, Math.sin(t * (.8 + (i % 4) * .15) + i * 1.3));
-    let pos = T.p, flip = 1, alpha = 1, walked = 0;
+    let pos = T.p, flip = 1, alpha = 1, walked = 0, turnAngle=0;
     const right = T.fixed ? [1, 0, 0] : view.bb, loop = walking.trees.get(i);
     if (loop) {
-      const W = walkNow(loop, chat?.time(T.id,t) ?? t, e); pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha; walked = W.walked; flip = facing(loop, view);
+      const clock=chat?.time(T.id,t) ?? t;
+      const carry=MORNING && SCENE==='grain' && T.id.startsWith('porter-') && !REDUCED;
+      const W=carry ? wharfRoute(loop,clock,e) : walkNow(loop,clock,e);
+      turnAngle=W.turn??0;
+      pos = pos.map((v, j) => v + W.off[j]); alpha = W.alpha; walked = W.walked; flip = facing(loop, view);
       if (!T.wheel && !REDUCED) bob += Math.abs(Math.sin(W.gait * Math.PI)) * 1.8 * e;
     }
     if (world.street) {
       const figure = world.street.figures[i];
       if (!figure) continue;
       const {key,scale,angle} = figure;
-      const yaw = loop ? Math.atan2(loop.d[2],loop.d[0]) : angle;
+      const yaw = loop ? Math.atan2(loop.d[2],loop.d[0])+turnAngle : angle;
       const gait = loop ? Math.sin(Math.PI*walked/(22*scale)) : 0;
       if (key==='barge'||key==='grain') pos=[pos[0],pos[1]+bob,pos[2]];
       const actor = world.street.actor(key,pos,scale,yaw,gait,walked,alpha);
@@ -1377,6 +1460,10 @@ function setupGround() {
   }
   for (const poly of S.nogo || []) blockers.push(poly.map(([u, v]) => groundAt(u, v)));
   decks = [];
+  for(const item of world.market||[]) {
+    if(item.block) blockers.push(item.block);
+    if(item.deck) decks.push(item.deck);
+  }
   for (const D of S.decks || []) {
     const y = D.y ?? S.bank;
     decks.push({y, poly: D.points ?? D.poly.map(([u,v]) => groundAt(u,v,y))});
@@ -1653,6 +1740,10 @@ function setupHome() {
   };
   // where the camera stands once the scene has lifted: as far back and as high as the scene asks, or close by the porter
   cam.yaw = HOME.yaw + rad(S.walk?.yaw ?? 0); cam.pitch = rad(S.walk?.pitch ?? 28); cam.dist = S.walk?.dist ?? 720;
+  // Show the upper gallery above the foreground roofs and include the
+  // working end of both landings in the initial landscape view.
+  if(MORNING && SCENE==='tavern') {cam.dist=1750; cam.pitch=rad(23)}
+  if(MORNING && SCENE==='grain') {cam.dist=1660; cam.pitch=rad(23)}
 }
 
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
@@ -1692,13 +1783,14 @@ function drawStanding(F, view, mirrored = false) {
   const visible=inView(view.vp,mirrored);
   if (world.land && cam.p>.04) {
     const {slope,stones,reeds,posts,groves}=world.land;
-    if(groves && cam.p>.48) G.draw(groves,{mode:23});
+    if(groves && cam.p>.48 && !MORNING) G.draw(groves,{mode:23});
     if (slope) G.draw(slope,{mode:21,shade:S.bank});
     if (stones) G.draw(stones,{mode:16});
     if (posts) G.draw(posts,{mode:18});
     if (reeds) G.draw(reeds,{mode:22});
   }
-  if (Bm?.blender && cam.p>.02 && !mirrored) {
+
+  if (Bm?.blender && cam.p>.02 && (!mirrored || MORNING)) {
     G.draw(Bm.blender,{mode:18});
   } else if (Bm) {
     G.draw(Bm.front, { tex: tex.face, shade: 1 }); G.draw(Bm.back, { tex: tex.face, shade: .9 });
@@ -1706,6 +1798,7 @@ function drawStanding(F, view, mirrored = false) {
   }
   if (world.timbers && cam.p > .02) G.draw(world.timbers, { mode: 15 });
   for (const Mo of world.models) {
+    if(MORNING && Mo.bounds && !visible(Mo.bounds)) continue;
     if(Mo.studyHall && cam.p>.02) {
       const hall=Mo.studyHall;
       if(!visible(hall)) continue;
@@ -1726,6 +1819,7 @@ function drawStanding(F, view, mirrored = false) {
   for (const b of F.boats) {
     // The leaning mast crosses the tea counter in the storefront portrait.
     if (b.main && portraitItem?.key==='teahouse') continue;
+    if(!b.main && MORNING && !visible(b.Bo.bounds)) continue;
     if (b.rig) {
       if (b.Bo.blender) G.draw(b.Bo.blender, {mode:18, model:b.frame});
       G.draw(b.Bo.mesh, { mode: 18, model: b.frame });
@@ -1745,6 +1839,9 @@ function drawStanding(F, view, mirrored = false) {
   for (const r of F.ropes) rope(r[0], r[1], view, r[2] || [.3, .24, .18, 1], r[3] || .9);
   if (world.street) {
     if (cam.p < .02) return;
+    if(world.market) drawMarket(G,world.market,visible,view.eye,mirrored,F.time,quality.light);
+    if(MORNING && !mirrored && world.land?.groves && cam.p>.48) G.draw(world.land.groves,{mode:23});
+    if(MORNING && quality.light && mirrored) return;
     if (world.street.displays) G.draw(world.street.displays,{mode:16});
     const signs=world.festival?.signs;
     if(signs) {
@@ -1765,7 +1862,8 @@ function drawStanding(F, view, mirrored = false) {
       const study=world.studies?.get(a.source??a.npc);
       const vessel=a.key==='grain' || a.key==='barge';
       const closeUp=a.speaking || ((a.mount || vessel) && portraitItem?.key===a.source);
-      const mesh=study && !mirrored && (closeUp || distance2<(vessel?2700:550)**2) ? study :
+      const range=vessel ? (MORNING?3900:2700) : MORNING && SCENE==='gate' && a.mount ? 1850 : 550;
+      const mesh=study && !mirrored && (closeUp || distance2<range**2) ? study :
         closeUp && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
       G.draw(mesh,{mode:16,model:a.matrix,alpha:a.alpha});
       if(world.festival && (a.cup || (a===F.pq.actor && chat.carrying))) {
@@ -2266,14 +2364,17 @@ function drawMap(view) {
 // ---------------------------------------------------------------------------------------------------------- frame
 let canvas, last = 0, t0 = 0, refl = null, lastView = null, tapMark = null;
 function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr);
-  refl = G.target(Math.max(2, canvas.width >> 1), Math.max(2, canvas.height >> 1), refl);
+  const dpr = MORNING ? quality.pixels(innerWidth,innerHeight,devicePixelRatio||1) : Math.min(devicePixelRatio||1,2);
+  canvas.width = Math.max(1,Math.round(innerWidth*dpr)); canvas.height = Math.max(1,Math.round(innerHeight*dpr));
+  const scale=MORNING && quality.light ? .30 : .50;
+  refl = G.target(Math.max(2,Math.round(canvas.width*scale)),Math.max(2,Math.round(canvas.height*scale)),refl);
   G.gl.uniform1f(G.U.uLineW, 1.15 * dpr);
 }
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
+  const elapsedMs=now-last;
+  const dt = Math.min(.05, elapsedMs/1000 || 0); last = now;
   if (!window.__world.manual && !changing && !$('#comparison').open && !$('#journal').open) {
+    if(MORNING && cam.p>.95 && !document.hidden && quality.sample(elapsedMs)) resize();
     const elapsed=window.__world.time ?? (now-t0)/1000;
     render(dt,REDUCED?9:elapsed,true,elapsed);
   }
@@ -2302,6 +2403,19 @@ function render(dt, t, draw=true, storyTime=t) {
   const aim = lerp(30, h*(.02+.065*portrait), close);
   const pos = porterAt(), tgt = cam.focus || [pos[0]+P0.hx*aim,
     pos[1]+motion.height*(.20+.56*close+.2*portrait)+lerp(height,h*(.46+.39*portrait),close),pos[2]+P0.hz*aim];
+  // A wide orbit frames the whole span. Ease the target down toward the
+  // water when zoomed out and follow the porter as soon as we approach.
+  if(onb && !cam.focus && !chat?.open && cam.dist>815 && (MORNING || params.has('river'))) {
+    const sh=world.bridge.sh;
+    const blend=smooth(815,1390,cam.dist)*smooth(0,240,Math.min(onb.s,sh.L-onb.s));
+    const center=sh.at(sh.L*.53,sh.W*.08,182);
+    for(let i=0;i<3;i++) tgt[i]=lerp(tgt[i],center[i],blend);
+  }
+  if(MORNING && world.opening && !cam.focus && !chat?.open && cam.dist>900) {
+    const {x,z,offset}=world.opening;
+    const weight=smooth(900,1540,cam.dist)*(1-smooth(70,520,Math.hypot(pos[0]-x,pos[2]-z)));
+    for(let i=0;i<3;i++) tgt[i]+=offset[i]*weight;
+  }
   // Keep the head inside a close frame over the crest of a running jump.
   const follow=cam.focus ? 4 : 4+close*(5+5*motion.run+6*motion.air);
   const k = cam.snap ? 1 : 1 - Math.exp(-dt * follow);
@@ -2391,7 +2505,7 @@ function render(dt, t, draw=true, storyTime=t) {
   chat?.update(standing,view,cam.p>.9 && cam.pTarget===1 && !inspection && !q_drama &&
     $('#note').hidden && $('#about').hidden,dt);
   if(!portraitItem) subjects=standing;
-  const F = { pq, boats, sprites, ropes };
+  const F = { pq, boats, sprites, ropes, time:t };
   if (world.street && cam.p > .02) {
     pq.actor.look=chat?.look;
     const bow=q_drama && main?.frame && xf(main.frame,[0,85,0]);
@@ -2412,13 +2526,15 @@ function render(dt, t, draw=true, storyTime=t) {
 
   // the reflection: everything standing, mirrored in the water's plane, drawn at half size for the water to sample
   const reflK = +(params.get('refl') ?? (REDUCED ? .35 : .5));
-  if (e > .02 && world.water) {
+  if (e > .02 && world.water && reflK>0) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, refl.fb); gl.viewport(0, 0, refl.w, refl.h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex.silk);      // never sample the picture being drawn
     gl.uniformMatrix4fv(U.uVP, false, new Float32Array(mul(view.vp, MIRROR)));
     if (world.walls) G.draw(world.walls, { mode: 2 });
+    if(MORNING) gl.uniform1i(U.uReflection,1);
     drawStanding(F, view, true);
+    if(MORNING) gl.uniform1i(U.uReflection,0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -2470,7 +2586,8 @@ function render(dt, t, draw=true, storyTime=t) {
     const k = .7 * e;
     if (world.bridge && !world.bridge.blender) G.draw(world.bridge.lines, { mode: 13, line: true, color: INK, alpha: k });
     if (world.modelLines) G.draw(world.modelLines, { mode: 13, line: true, color: INK, alpha: k * .85 });
-    for (const b of boats) if (b.Bo.lines) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
+    const visibleBoat=MORNING && boats.length && inView(view.vp,false);
+    for (const b of boats) if (b.Bo.lines && (!visibleBoat || b.main || visibleBoat(b.Bo.bounds))) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
     gl.depthMask(true);
   }
   if (!portraitItem && !inspection && !chat?.open && close < 1) G.quad(pq.marker, { mode: 6, alpha: e*(1-close) });
@@ -2648,7 +2765,9 @@ function flatLabel() {
 // says (u, v as painted), facing the way the scroll reads unless it says otherwise
 function setupPorter() {
   const W = S.walk || {}, sh = world.bridge?.sh;
-  if (Array.isArray(W.start)) placePorter(...groundAt(...W.start));
+  // Leave room for the sack carrier who crosses the original start.
+  if (MORNING && SCENE==='grain') placePorter(27724,699);
+  else if (Array.isArray(W.start)) placePorter(...groundAt(...W.start));
   else if (sh) { const p = sh.at(sh.L * .22, sh.W / 2, 0); placePorter(p[0], p[2]); }
   const d = W.facing ? (([du, dv]) => { const dz = -dv / S.map.s; return [du - S.map.a * dz, dz]; })(W.facing) : sh && !Array.isArray(W.start) ? sh.b : [-1, 0];
   const l = Math.hypot(...d); P0.hx = d[0] / l; P0.hz = d[1] / l;
@@ -2687,6 +2806,18 @@ async function start() {
     inspectBoat(false);
     cam.p=cam.pTarget=1; cam.held=false; flatLabel();
   });
+  if(MORNING) {
+    const picker=$('#graphics');
+    $('#graphics-setting').hidden=false;
+    picker.value=quality.mode;
+    picker.onchange=()=>{
+      quality.set(picker.value);
+      const url=new URL(location.href);
+      url.searchParams.set('quality',quality.mode);
+      history.replaceState(null,'',url);
+      resize();
+    };
+  }
   bindNotes();
   addEventListener('resize',()=>{resize();setupMap()});
   bindInput();
@@ -2719,6 +2850,11 @@ async function start() {
     cam.pTarget = cam.p = 1;
     cam.snap = true;
   }
+  else if(params.has('river') && world.bridge) {
+    cam.pTarget=cam.p=1;
+    cam.dist=Math.max(1550,1510/(innerWidth/innerHeight));
+    cam.yaw=rad(44);cam.pitch=rad(19);cam.snap=true;
+  }
   else if (params.has('flat')) { cam.held = true; flatLabel(); }
   else setTimeout(stepIn, REDUCED ? 0 : 1500);
   music.onChange(mix); music.setup();
@@ -2743,7 +2879,7 @@ async function start() {
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
     drama: (cine = false, at = 0) => { played = true; q_drama = null; startDrama(cine); q_drama.from = at; },
-    info: () => ({ scene: SCENE, studies:[...(world.studies?.keys()||[])], L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
+    info: () => ({ scene: SCENE, studies:[...(world.studies?.keys()||[])], quality:quality.mode, market:world.market?.length||0, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
   });
   requestAnimationFrame(now => {
     last=t0=now; document.body.classList.add('ready'); frame(now);
@@ -2794,7 +2930,7 @@ async function cross(id,side) {
     flatLabel();
     const url=new URL(location.href);
     url.searchParams.set('scene',id);
-    for(const key of ['meet','portrait','boat','flat','porter','journey','story','compare']) url.searchParams.delete(key);
+    for(const key of ['meet','portrait','boat','river','flat','porter','journey','story','compare']) url.searchParams.delete(key);
     history.replaceState(null,'',url);
     sound.district();
   } catch(error) {
@@ -2832,7 +2968,7 @@ async function loadDistrict(id) {
 async function loadStudies(id,scene) {
   try {
     const {districtStudies}=await import('./landmarks.js');
-    return await districtStudies(id,scene,params.get('blender')==='first');
+    return await districtStudies(id,scene,params.get('blender')==='first',undefined,MORNING);
   } catch(e) {
     console.warn('Procedural fallback',e);
     return [];
@@ -2860,6 +2996,7 @@ function install(pack,side) {
   }
   world=buildWorld(studies);
   if(studies.size) world.studies=studies;
+  if(MORNING) world.market=districtMarket(SCENE,studies,world,S.bank);
   setupHome();
   gl.uniform3fv(U.uHome, HOME.dir);
   setupGround();
@@ -2870,9 +3007,11 @@ function install(pack,side) {
     gl.uniform2fv(U.uFieldCenter,CENTRE);
     world.land=landscape(G,SCENE,S,world,CENTRE,mulberry(319));
   }
-  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770));
+  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770),world.market);
   gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
   setupPorter();
+  const offset={gate:[-270,114,5],tavern:[-155,82,210],grain:[44,-22,-275]}[SCENE];
+  if(MORNING && offset) world.opening={offset,x:P0.x,z:P0.z};
   chat=null;
   $('#boat-view').hidden=!world.boat?.frame;
   if(world.street) {

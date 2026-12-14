@@ -58,7 +58,7 @@ export function decodeStudy(buffer) {
 }
 
 export async function loadStudy(name,original=false) {
-  const landmark=/^(rainbow|gate|freighter|grain|barge|shop-[2-5])$/.test(name);
+  const landmark=/^(rainbow|gate|freighter|grain|barge|willow|parasol|riverside|shop-[2-5]|rampart|pennant|teatable|lanterns|sacks|pier|hampers)$/.test(name);
   if(!Object.hasOwn(studies,name) && !(landmark && !original)) throw Error('Unknown study');
   const response=await fetch(new URL('../assets/studies/'+(original?'':'refined/')+name+'.glb',import.meta.url));
   if(!response.ok) throw Error('Cannot load '+name+' GLB ('+response.status+')');

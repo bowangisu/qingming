@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;600&display=swap">
-<link rel="stylesheet" href="world.css?v=mandarin-1">
+<link rel="stylesheet" href="world.css?v=river-2">
 <link rel="stylesheet" href="music.css?v=brush-1">
 </head>
 <body>
@@ -27,6 +27,13 @@
 
 <!-- the scene's own notes (S.page.text) replace these -->
 <section id="about" hidden>
+  <label id="graphics-setting" hidden>Graphics
+    <select id="graphics">
+      <option value="auto">Automatic</option>
+      <option value="high">High detail</option>
+      <option value="light">Performance</option>
+    </select>
+  </label>
   <div id="voice-setting" hidden>
     <label><input type="checkbox" id="speak-lines"> Speak conversations</label>
     <select id="voice-language" aria-label="Conversation voice language">
@@ -146,9 +153,9 @@
 <script>
 {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const version = local ? Date.now() : 'mandarin-1';
+  const version = local ? Date.now() : 'river-2';
   const imports = {};
-  for (const name of ['world', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music']) {
+  for (const name of ['world', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music', 'quality', 'morning', 'landmarks', 'studies', 'finishes', 'animals']) {
     const path = './src/' + name + '.js';
     imports[path] = path + '?v=' + version;
   }

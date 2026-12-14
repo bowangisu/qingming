@@ -239,11 +239,15 @@ export function landscape(G,scene,S,world,center,random) {
     hills.rod([x-w*.41,B+h+68,z],[x+w*.41,B+h+68,z],6,0x554437,6,6);
   }
   const beyond=S.walk.reach+110;
+  // Leave room behind the new eaves. The distant painted houses should
+  // never project through the solid, walkable market.
+  const backdrop=world.market?.filter(m=>m.key==='shop-4'||m.key==='riverside'||m.key==='rampart');
   for(let i=0;i<63;i++) {
     const f=tau*i/63+range(-.045,.045);
     const dist=beyond+range(0,720);
     const x=center[0]+dist*Math.cos(f),z=center[1]+dist*Math.sin(f);
     if(S.river && inside(x,z,S.river)) continue;
+    if(backdrop?.some(({center:[u,,v],radius})=>Math.hypot(x-u,z-v)<radius+100)) continue;
     if(!rural && random()<.47) house(x,z);
     else {
       for(let j=0;j<3;j++) grove(x+range(-100,100),z+range(-66,66),range(139,385));

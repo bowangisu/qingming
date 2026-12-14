@@ -4,9 +4,67 @@ import {readFileSync} from 'node:fs';
 import {districtStudies} from '../src/landmarks.js';
 import {decodeStudy} from '../src/studies.js';
 import {shopWalls} from '../src/construction.js';
+import {districtMarket, districtProps, wharfRoute} from '../src/morning.js';
+
+function checkDistrict(id,meshes,scene) {
+  const {river}=scene;
+  function water(x,z) {
+    if(!river) return false;
+    let inside=false;
+    for(let i=0,j=river.length-1;i<river.length;j=i++) {
+      const [a,b]=river[j], [c,d]=river[i];
+      if((b>z)!==(d>z) && x<a+(c-a)*(z-b)/(d-b)) inside=!inside;
+    }
+    return inside;
+  }
+  const street={trunks:[]};
+  const sh={at:()=>[0,0,0],deck:()=>0,W:0};
+  const market=districtMarket(id,meshes,{street,bridge:{sh},solids:[]},scene.bank);
+  assert.equal(market.length,{bridge:29,gate:49,tavern:42,grain:41}[id]);
+  assert.equal(street.trunks.length,{bridge:15,gate:12,tavern:12,grain:11}[id]);
+  for(const key of districtProps[id]||[]) assert.ok(market.some(item=>item.key===key),'unused '+key);
+  for(const item of market) {
+    assert.ok(item.model.every(Number.isFinite) && item.radius>0,item.key);
+    if(item.block) for(const [x,z] of item.block) assert.ok(!water(x,z),item.key+' in water '+[x,z]);
+    if(item.deck) {
+      assert.ok(item.deck.poly.slice(0,2).every(pt=>water(...pt)),'pier misses river');
+      assert.ok(item.deck.poly.slice(2).every(pt=>!water(...pt)),'pier misses bank');
+    }
+  }
+  for(const {root:[x,,z],r} of street.trunks) {
+    for(let i=0;i<12;i++) assert.ok(!water(x+r*Math.cos(i*Math.PI/6),z+r*Math.sin(i*Math.PI/6)), 'willow at '+[x,z]);
+  }
+  if(id==='grain') for(const loop of scene.walks.loops) {
+    const name=loop.who[0].standee;
+    if(!name.startsWith('porter-')) continue;
+    const [x,,z]=scene.trees.find(t=>t.id===name).p;
+    const dz=-loop.dir[1]/scene.map.s, dx=loop.dir[0]-scene.map.a*dz;
+    const length=Math.hypot(dx,dz);
+    const route={...loop,d:[dx/length,0,dz/length]};
+    let previous;
+    for(let i=0;i<600;i++) {
+      const {off,alpha}=wharfRoute(route,i/30,1);
+      assert.equal(alpha,1);
+      assert.ok(!water(x+off[0],z+off[2]),name+' left bank');
+      if(previous) {
+        const step=Math.hypot(off[0]-previous[0],off[2]-previous[2]);
+        assert.ok(Math.abs(step-loop.speed/30)<.001,name+' discontinuous route');
+      }
+      previous=off;
+    }
+  }
+  for(const {key,mesh,model:m} of market) {
+    if(key!=='barge') continue;
+    const v=mesh.vertices;
+    for(let i=0;i<v.length;i+=8) {
+      const x=m[0]*v[i]+m[8]*v[i+2]+m[12], z=m[2]*v[i]+m[10]*v[i+2]+m[14];
+      assert.ok(water(x,z),'barge at '+[m[12],m[14]]+' crosses the bank at '+[x,z]);
+    }
+  }
+}
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url));
-const scenes={bridge:11,grain:8,gate:6,tavern:6};
+const scenes={bridge:16,grain:17,gate:15,tavern:13};
 for(const [id,count] of Object.entries(scenes)) {
   const scene=JSON.parse(read('assets/world/'+id+'/scene.json'));
   const loaded=new Set();
@@ -19,6 +77,8 @@ for(const [id,count] of Object.entries(scenes)) {
     return decodeStudy(file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength));
   }));
   assert.equal(meshes.size,count);
+  checkDistrict(id,meshes,scene);
+  assert.ok(bytes<11*1024*1024);
   for(const [key,m] of meshes) {
     const building=scene.models.find(b=>b.id===key);
     const bounds=[[Infinity,-Infinity],[Infinity,-Infinity],[Infinity,-Infinity]];
@@ -82,6 +142,9 @@ for(const [id,count] of Object.entries(scenes)) {
   }
   if(id==='gate') assert.equal(meshes.get('camel-a'),meshes.get('camel-c'));
   if(id==='grain') assert.equal(meshes.get('boat-left'),meshes.get('boat-3'));
-  if(id==='bridge') assert.equal(meshes.get('street-horse'),meshes.get('wine-horse'));
+  if(id==='bridge') {
+    assert.equal(meshes.get('street-horse'),meshes.get('wine-horse'));
+    for(const key of ['willow','parasol','market-shop','barge','riverside']) assert.ok(meshes.get(key)?.indices.length,key);
+  }
   console.log(id,meshes.size,'placements',loaded.size,'files',bytes,'bytes');
 }

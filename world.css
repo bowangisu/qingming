@@ -422,7 +422,8 @@ body.picking #explore {visibility:hidden}
 /* Voice choice is independent of the mute setting. */
 #voice-setting:not([hidden]) {flex-wrap:wrap;justify-content:space-between}
 #voice-setting label {display:flex;gap:7px;align-items:center;cursor:pointer}
-#voice-language {font:inherit;font-size:15px;color:var(--seal-text);background:#38251a;border:1px solid #c7a4779c;border-radius:3px;padding:5px}
+#graphics-setting:not([hidden]) {display:flex; align-items:center; justify-content:space-between; padding:4px 0 12px; margin-bottom:12px; border-bottom:1px solid #9fb1a759}
+#graphics, #voice-language {font:inherit;font-size:15px;color:var(--seal-text);background:#38251a;border:1px solid #c7a4779c;border-radius:3px;padding:5px}
 .voice-tools,.languages {display:flex;align-items:center}
 .voice-tools {gap:7px}
 .languages {border:1px solid #a37248a6;border-radius:4px;background:#f7ead2}

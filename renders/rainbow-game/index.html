@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qingming · Interactive comparison</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f2edde;color:#312b21;max-width:1312px;margin:auto;padding:0 16px 20px;font:16px/1.4 Georgia,serif}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{margin:20px 0 12px}h1{font-size:clamp(24px,4vw,38px);font-weight:normal;line-height:1;margin:0}
+b{color:#ad3d27;letter-spacing:3px;padding:4px 5px 4px 8px;font-weight:normal;border:1px solid;font-size:20px}
+a{margin-left:auto;color:#853622;text-underline-offset:4px}
+nav{margin:14px 0 10px;gap:6px}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #a08b694f;background:transparent;padding:5px 11px;border-radius:3px}
+button[aria-pressed=true]{background:#403a2d;color:#faf4e4}
+main{--split:42%;aspect-ratio:16/9;position:relative;background:#39372e;overflow:hidden}
+img{position:absolute;width:100%;height:100%;inset:0}
+#before{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+i{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:#fff9e9;box-shadow:0 0 6px #13130b88}
+i:before{content:"‹  ›";white-space:pre;position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:50%;padding:0 11px;color:#fff;background:#7d3423ee;line-height:42px;font:25px/42px Georgia;border:2px solid #fff9e9}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize;touch-action:pan-y}
+main:focus-within{outline:3px solid #ad3d27}
+footer{margin-top:10px;justify-content:space-between}
+span{color:#61543f;font-style:italic}
+@media(max-width:630px){body{padding:0 8px}footer span{order:3;width:100%}button{font-size:14px;padding:6px}header{margin:12px 0}a{font-size:14px}}
+select{font:inherit;margin-left:auto;border:1px solid #a08b694f;color:#453529;background:#faf5ec;padding:6px}
+main{max-height:calc(100dvh - 180px);margin:auto}
+@media (max-width:660px){select{margin:2px 0}nav{font-size:14px}header{gap:6px}h1{font-size:21px}b{font-size:14px}}
+</style>
+<header><b lang="zh">虹橋</b><h1>Rainbow Bridge</h1><a href="../../world.html?scene=bridge&amp;river&amp;quality=auto">Play the scene ↗</a></header>
+<nav aria-label="Choose a district">
+<button data-id="bridge">Rainbow Bridge</button>
+<button data-id="gate">City gate</button>
+<button data-id="tavern">Sun tavern</button>
+<button data-id="grain">Grain wharf</button>
+<select aria-label="Camera angle"></select></nav>
+<main>
+<img id="after" src="after-0.jpg" alt="New game view">
+<img id="before" src="before-0.jpg" alt="Previous game view">
+<i aria-hidden="true"></i>
+<input type="range" aria-label="Percentage of previous game shown" value="42">
+</main>
+<footer><button id="left">← Original</button><span>Drag across the picture to compare the same camera in WebGL.</span><button id="right">Updated →</button></footer>
+<script>
+const $=s=>document.querySelector(s),slider=$('input');
+function move(x){slider.value=x;$('main').style.setProperty('--split',x+'%')}
+slider.oninput=()=>move(slider.value);
+$('#left').onclick=()=>move(100);
+$('#right').onclick=()=>move(0);
+const scenes={
+  bridge:['虹橋','Rainbow Bridge','River arch','Market','On foot','Freighter'],
+  gate:['城門','City gate','Gate tower','Caravan','Opening view'],
+  tavern:['正店','Sun tavern','Balcony','Street level','Opening view'],
+  grain:['糧船','Grain wharf','Waterfront','Landing','Opening view']
+};
+const select=$('select');
+let id;
+function setView(){
+  const index=select.value, prefix=id==='bridge'?'':id+'-';
+  for(const key of ['before','after']){
+    $('#'+key).src=prefix+key+'-'+index+'.jpg';
+    $('#'+key).alt=scenes[id][1]+' · '+select.selectedOptions[0].text+' · '+key;
+  }
+  $('footer span').textContent=index==='0' && id!=='bridge'
+    ? 'Drag to compare the original and revised opening cameras.'
+    : 'Drag across the picture to compare the same camera in WebGL.';
+}
+function choose(){
+  const scene=location.hash.slice(1);
+  id=Object.hasOwn(scenes,scene)?scene:'bridge';
+  const [zh,name,...views]=scenes[id];
+  document.title=name+' · Interactive comparison';
+  $('b').textContent=zh;$('h1').textContent=name;
+  $('a').href='../../world.html?scene='+id+(id==='bridge'?'&river':'')+'&quality=auto';
+  for(const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed',b.dataset.id===id);
+  select.replaceChildren(...views.map((view,i)=>new Option(view,id==='bridge'?i:(i+1)%3)));
+  setView();
+}
+for(const b of document.querySelectorAll('nav button')) b.onclick=()=>location.hash=b.dataset.id;
+select.onchange=setView;
+window.onhashchange=choose;
+choose();
+</script>
+</html>

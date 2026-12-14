@@ -41,6 +41,7 @@ try {
       const atlas = performance.getEntriesByType('resource').some(entry => entry.name.includes('/sprites.'));
       check(atlas === painted, 'unexpected sprite texture load');
       if (scene === 'gate') {
+        if(!painted) check(w.ground(6724,-648)===null,'walked through rampart');
         check((w.ground(7660,346) === null) === !painted, 'willow trunk collision');
         check(w.ground(7740,346) === 110, 'path beside the willow');
         const frame = canvas.toDataURL();
@@ -67,8 +68,21 @@ try {
         }
       }
       if (scene === 'tavern') {
+        if(!painted) check(w.ground(4056,245)===null,'walked through tea table');
         check(w.ground(4410,375) === null, 'shopfront posts');
         for (let x=3500; x<5900; x+=20) check(w.ground(x,75) === 110, 'market street at ' + x);
+      }
+      if (scene==='grain' && !painted) {
+        const {x,z}=w.state;
+        for(const px of [26806,27570]) {
+          for(let pz=503;pz>=191;pz-=4) check(w.ground(px,pz)===110,'gap in pier at '+[px,pz]);
+          for(const dx of [-112,112]) check(w.ground(px+dx,290)===null,'walked off pier');
+          check(w.ground(px,162)===null,'walked past pier end');
+          draw({x:px,z:510,yaw:-w.info().home.yaw,pitch:21,dist:410});
+          for(let i=0;i<95;i++) w.tick(.05,21+i*.05,['down'],i===94);
+          check(w.state.z<196 && w.state.z>170 && w.state.y===110,'pier walk failed '+w.state.z);
+        }
+        draw({x,z});
       }
       if (scene === 'bridge') {
         const { L, boat } = w.info();

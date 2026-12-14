@@ -1,6 +1,7 @@
 // The static shadow pass consumes world positions. Place each structure once
 // on upload, leaving the boat rig and the street actors in their local frames.
 import {studies, loadStudy} from './studies.js';
+import {districtProps} from './morning.js';
 
 function place(model, [x,y,z], c=1, s=0, width=1, depth=1, levels=null) {
   const vertices=model.vertices.slice();
@@ -19,17 +20,23 @@ function place(model, [x,y,z], c=1, s=0, width=1, depth=1, levels=null) {
   return {...model,vertices};
 }
 
-function plan(id,scene,first) {
+function plan(id,scene,first,morning) {
   const jobs=[];
   for(const [name,item] of Object.entries(studies)) {
     if(item.scene!==id || (first && item.origin)) continue;
     jobs.push([name,item.subject,item.origin && [item.origin]]);
   }
   if(first) return jobs;
+  // The tavern already has a painted subject called "parasol".
+  if(morning) for(const name of districtProps[id]||[]) jobs.push([name,'prop/'+name]);
   if(scene.bridge) {
     const {feet:[[x,z],[u,v]],L}=scene.bridge;
     jobs.push(['rainbow','bridge',[[x,0,z],(u-x)/L,(v-z)/L]]);
     jobs.push(['freighter','boat'],['horse','wine-horse']);
+    if(morning) {
+      for(const name of ['parasol','willow','barge','riverside']) jobs.push([name,name]);
+      jobs.push(['shop-4','market-shop']);
+    }
   }
   if(id==='gate') jobs.push(['gate','gate-tower',[[6937,516,115]]],['camel','camel-a'],['camel','camel-b']);
   if(id==='tavern') jobs.push(['camel','camel-a']);
@@ -51,9 +58,9 @@ function plan(id,scene,first) {
   return jobs;
 }
 
-export async function districtStudies(id,scene,first=false,load=loadStudy) {
+export async function districtStudies(id,scene,first=false,load=loadStudy,morning=!first) {
   const assets=new Map();
-  const results=await Promise.allSettled(plan(id,scene,first).map(async ([name,key,transform])=>{
+  const results=await Promise.allSettled(plan(id,scene,first,morning).map(async ([name,key,transform])=>{
     if(!assets.has(name)) assets.set(name,load(name,first));
     const mesh=await assets.get(name);
     return [key,transform ? place(mesh,...transform) : mesh];

@@ -13,13 +13,13 @@ try {
   page.on('request',r=>{if(r.url().endsWith('.glb'))requests.push(r.url())});
   await page.route('https://fonts.**',r=>r.abort());
   const checks=[
-    ['bridge','',['bridge','boat','teahouse',studies.horse.subject,studies.seller.subject],7],
-    ['gate','',['gate-tower','shop-a','camel-a',studies.camel.subject],4],
-    ['grain','',['grain-boat','boat-2','tea-shed'],3],
-    ['tavern','&blender',[studies.tavern.subject],4],
+    ['bridge','',['bridge','boat','teahouse',studies.horse.subject,studies.seller.subject],11],
+    ['gate','',['gate-tower','shop-a','camel-a',studies.camel.subject],13],
+    ['grain','',['grain-boat','boat-2','tea-shed'],11],
+    ['tavern','&blender',[studies.tavern.subject],11],
     ['gate','&blender=off',['camel-c'],0],
     ['gate','&blender=first',['camel-c'],1],
-    ['gate','&fallback',['camel-c','gate-tower'],4]
+    ['gate','&fallback',['camel-c','gate-tower'],13]
   ];
   for(const [scene,query,subjects,count] of checks) {
     if(query==='&fallback') await page.route('**/camel.glb',r=>r.fulfill({status:404,body:''}));

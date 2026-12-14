@@ -228,7 +228,7 @@ function plankDeck(m, beam) {
   const h = m.arch.y[1]-m.arch.y[0];
   for (const v of [.08,.92]) {
     beam(at(0,v,-9), at(1,v,-9), 9, 13, .43);
-    for (const u of [.04,.35,.65,.96]) beam(at(u,v,-h), at(u,v,-7), 11, 11, .52);
+    for (const u of [.04,.35,.65,.96]) beam(at(u,v,-m.arch.y[1]-10), at(u,v,-7), 11, 11, .52);
   }
   // Low stepped approaches at each end lead onto the plank surface.
   const length = Math.hypot(...sub(a,b));

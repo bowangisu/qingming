@@ -19,6 +19,26 @@ export const companions={
   'landing-crowd':[-95,-46,47,92], 'shed-crowd':[-95,-46,47,92]
 };
 
+// Costumes follow the speaker as the camera moves through all three
+// detail levels. Keys also cover companions and passing pedestrians.
+export const women={
+  road:{'reed-binder':11,'basket-maker':12},
+  willow:{'walker-2':12,'tea-host':10,'garland-maker':15},
+  grain:{'passer-1':10,'passer-2':13,'passer-4':14},
+  bridge:{'deck-5':16,'deck-9':13,'deck-13':10,'deck-18':14,'boat-porters-24':15,
+    'street-29':12,'street-32':10,'street-34':11,'street-south-39':14,'passer-2':13,'passer-5':12,'passer-9':15},
+  gate:{'traveller-4':11,'passer-2':13,'passer-4':10},
+  tavern:{'shop-man':12,'listener-4':10,fan:13,'walker-4':15,'passer-1':11,'passer-3':14,'passer-8':13},
+  end:{mother:14,aunt:13,vendor:11,'walker-shop':12,'walker-1':14,'shed-crowd-95':13,'shed-crowd47':11,'east-group-49':15,'passer-2':10,'passer-4':12}
+};
+// The two women at Zhao's counter share a single detail in the scroll.
+// Additional country neighbours have no cut-outs in the comparison.
+const residents={
+  road:[['reed-binder',35881,157,.27],['basket-maker',36541,363,2.58]],
+  willow:[['tea-host',29756,895,.31],['garland-maker',30254,1661,-1.86]],
+  end:[['mother',1235,282,.65],['aunt',1298,285,2.55]]
+};
+
 export function sculpture(distant=false) {
   const vertices = [], indices = [];
   let part = 0;
@@ -147,6 +167,18 @@ function chair(m,festival) {
   box(0,129,0,82,6,66,ink);
   m.form(0,131,0,[[0,48,38],[12,29,25],[20,6,6]],wood,8);
   oval(0,154,0,4,6,4,straw);
+  if(festival) for(const s of [-1,1]) {
+    for(const y of [51,55,82,122,126,131]) box(0,y,27*s,73,2.8,3,y===55||y===122?straw:rust);
+    for(let j=-1;j<=1;j++) box(0,103+j*9,27*s,35,1.3,1.6,rope);
+    for(const t of [-1,1]) {
+      const x=t*34;
+      rod([x,49,s*26],[x,130,s*26],2.2,ink);
+      rod([x,74,s*25],[x,130,s*25],1.3,rope);
+      oval(x,117,s*30,3,4.1,3,straw,7);
+      rod([x,114,s*30],[x,97,s*30],1.5,rust,3);
+      rod([x,130,s*28],[t*5,150,0],1.9,straw);
+    }
+  }
   if(festival) for(let i=0;i<18;i++) {
     const [x,z]=circle(i,18), tip=[x*36,161+i%5*3,z*29];
     rod([0,145,0],tip,1.6,0x59613a,.5);
@@ -404,7 +436,7 @@ export function buildStreet(S,scene,G,random) {
     }
     // Both bearers are part of the chair, with the poles aligned to their shoulders.
     if(id.startsWith('bearer-')) return null;
-    const key=subject(id,scene,i);
+    const key=women[scene]?.[id]??subject(id,scene,i);
     if(berths[id]) {
       const [x,z,scale,angle]=berths[id];
       t.p=[x,0,z];
@@ -458,5 +490,7 @@ export function buildStreet(S,scene,G,random) {
     const pose=[gait,walked/scale/41,...swings];
     return {...modelData,key,pedestrian,carrying,scale,center:[pos[0],pos[1]+60*scale,pos[2]],radius,matrix,pose,pos,alpha,sw:width*scale,angle};
   }
-  return {trees,trunks,figures,actor,displays};
+  const neighbors=(residents[scene]||[]).map(([id,x,z,angle])=>
+    ({id,pos:[x,S.bank,z],angle,key:women[scene][id]}));
+  return {trees,trunks,figures,actor,displays,neighbors};
 }

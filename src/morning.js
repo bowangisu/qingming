@@ -62,19 +62,27 @@ export function riverMarket(studies,world,bank) {
 export function drawMarket(G,items,visible,eye,mirrored,t,light) {
   for(const item of items) {
     if(!visible(item) || (mirrored && light && !item.bob)) continue;
-    const {mesh,model,mode,center,bob}=item;
+    const {mesh,model,mode,center,bob,radius}=item;
     const d2=(center[0]-eye[0])**2+(center[2]-eye[2])**2;
+    // A close orbit can move inside a weeping canopy. Dissolve those
+    // branches before the nearest leaves fill the view.
+    const alpha=item.key==='willow' && !mirrored ?
+      Math.max(0,Math.min(1,(Math.sqrt(d2)-radius*.48)/(radius*.24))) : 1;
+    if(!alpha) continue;
     if(d2>(mirrored ? 2150 : 4300)**2) continue;
     if(bob) model[13]=1.3*Math.sin(t*1.28+bob);
-    if(light && d2>2170**2 && !item.block && !item.deck && item.key!=='riverside') continue;
+    if(light && d2>2170**2 && !item.block && !item.deck && !item.landmark && item.key!=='riverside') continue;
     const shade=item.shade ?? (item.key==='parasol' && center[0]<18500 ? 2 : 1);
-    G.draw(mesh,{mode,model,shade});
+    G.draw(mesh,{mode,model,shade,alpha});
   }
 }
 
 // Each district only requests the meshes it uses. The GLB loader shares
 // requests with the painted subjects, even for a second placement.
 export const districtProps = {
+  road:['willow','piles','wattle','cottage','hampers'],
+  willow:['willow','wattle','cottage','hampers','teatable','parasol'],
+  end:['willow','wellhead','herbstand','parasol','hampers','teatable','riverside','lanterns'],
   gate:['willow','parasol','riverside','shop-4','rampart','pennant','sacks','teatable','hampers'],
   tavern:['willow','parasol','riverside','shop-4','teatable','lanterns','hampers'],
   grain:['willow','parasol','riverside','shop-4','barge','sacks','pier','teatable','hampers'],
@@ -156,9 +164,55 @@ function grain(place,trees) {
     [28094,1371,.73],[26913,2004,.85],[26150,1010,1.15]]);
 }
 
-const layouts={gate,tavern,grain};
+function road(place,trees) {
+  // Midpoint and bearing of the surveyed 400 x 134 plank deck.
+  place('piles',36209.1,254.3,-5*Math.PI/180,1,140);
+  for(const [x,z,a,k] of [[35199,843,.21,1.09],[35602,1067,.29,.9],[35947,1353,-.23,1.18],
+    [36685,1414,.06,.87],[37129,1337,-.18,1.08],[34907,-222,.12,1.03]]) place('cottage',x,z,a,k);
+  for(const [x,z,a] of [[35477,860,.2],[35932,1007,.16],[36167,1047,.17],[36405,1080,.1],
+    [36907,954,-.29],[37139,889,-.26],[35694,-50,-.32],[35466,23,-.27]]) place('wattle',x,z,a,1);
+  for(const [x,z,a] of [[36577,302,.3],[35644,891,-.2],[35831,97,.24]]) place('hampers',x,z,a,.76);
+  trees([[35644,121,.81],[35340,582,.93],[35861,1122,1.12],[36277,1108,.84],
+    [36844,118,.82],[36952,871,1.21],[36493,842,.62],[34986,725,1.05],
+    [35905,-466,.91],[37040,-576,.87],[35432,1268,1.03],[36243,1547,1.19]]);
+}
+
+function willow(place,trees) {
+  // The first cottage replaces the traced farmhouse on its existing plot.
+  for(const [x,z,a,k] of [[30172,-3,-.07,1],[29340,1666,.28,1.04],[29644,2140,.1,.95],
+    [30116,2196,-.33,1.1],[30666,2011,-.4,.9],[31147,1450,-.52,1.13],
+    [29268,754,.23,.87],[30460,186,.16,.82]]) place('cottage',x,z,a,k);
+  for(const [x,z,a] of [[29548,1543,.84],[29746,1906,-.25],[30195,1863,-.23],
+    [30424,1794,-.32],[30686,1591,-.44],[29650,681,.34],[29875,760,.33],
+    [30277,344,.28],[30053,276,.29],[29544,1327,.72]]) place('wattle',x,z,a,1);
+  place('teatable',29817,943,.28,.96);
+  place('parasol',29793,1006,.07,1.17);
+  for(const [x,z,a] of [[29701,909,.68],[30322,249,.04],[30279,1739,2.8]]) place('hampers',x,z,a,.83);
+  trees([[29611,1028,1.15],[29587,1930,.96],[30108,1771,.84],[30393,1418,1.2],
+    [30660,1047,1.13],[30880,745,.78],[30890,1343,1.04],[29543,382,.89],
+    [29290,1302,1.03],[30790,1819,1.21],[30002,1925,.79],[30383,-403,1.04],
+    [31348,283,1.07],[30688,323,.78],[30488,1305,.71]]);
+}
+
+function end(place,trees,bank) {
+  place('wellhead',1726,444,0,1);
+  for(const [x,z,a,k] of [[1963,413,.4,1.53],[2182,394,-.2,1.43],[803,244,-.31,1.41],
+    [2312,-213,.2,1.35]]) place('parasol',x,z,a,k);
+  for(const [x,z,a,k] of [[1143,316,.08,.86],[1390,321,-.09,.84],[1980,327,-.19,.8],
+    [2523,306,.12,.91]]) place('herbstand',x,z,a,k);
+  for(const x of [854,1267,2562]) place('lanterns',x,320,0,1.02,bank+183);
+  for(const [x,z,a] of [[814,293,.13],[2173,329,.11],[2309,-269,.13]]) place('teatable',x,z,a,.98);
+  for(const [x,z,a] of [[1503,349,.35],[1907,297,.37],[2736,282,.21],[1652,-271,-.2]]) place('hampers',x,z,a,.91);
+  for(const [x,z,a] of [[1234,1641,.1],[2384,1780,-.14],[3105,917,-.45],[296,-492,2.97]]) place('riverside',x,z,a,.83);
+  trees([[1014,781,.81],[1949,701,1.11],[2257,733,.74],[2820,466,1.06],
+    [612,-284,.8],[899,-679,.81],[2051,-818,.99],[2801,-495,.84],
+    [685,1489,1.18],[1685,1310,.96],[2647,1144,1.09]]);
+}
+
+const layouts={gate,tavern,grain,road,willow,end};
 // Collision and visible geometry use the same local-to-world transform.
 const footprints={
+  cottage:[145,105,214],wattle:[122,9,61],herbstand:[69,25,102],
   rampart:[111,210,365],teatable:[68,27,79],sacks:[72,38,110],hampers:[51,28,54],
   'shop-4':[191,92,238],riverside:[412,234,520]
 };
@@ -167,26 +221,28 @@ export function districtMarket(id,studies,world,bank) {
   const layout=layouts[id];
   if(!layout) return;
   const items=[];
-  const reach={willow:460,parasol:182,riverside:630,'shop-4':353,barge:356,
+  const reach={cottage:307,piles:325,wattle:154,wellhead:217,herbstand:129,
+    willow:460,parasol:182,riverside:630,'shop-4':353,barge:356,
     rampart:370,teatable:100,sacks:122,pier:356,pennant:319,lanterns:178,hampers:78};
   function place(key,x,z,angle,scale,y=bank) {
     const mesh=studies.get('prop/'+key);
     if(!mesh) return;
     const model=transform(x,y,z,angle,scale);
     const radius=reach[key]*scale;
-    const offset=key==='lanterns'?-42:key==='pier'?-47:radius*.37;
+    const offset=key==='lanterns'?-42:key==='pier'||key==='piles'?-47:radius*.37;
     const item={key,mesh,model,mode:key==='willow'?17:18,radius,bob:key==='barge'?x*.045:0,
       center:[x,y+offset,z]};
     function rectangle(w,front,back) {
       return [[-w,front],[w,front],[w,back],[-w,back]].map(([u,v])=>
         [x+u*model[0]+v*model[8],z+u*model[2]+v*model[10]]);
     }
-    if(footprints[key]) {
+    if(footprints[key] && !(id==='willow' && key==='cottage' && x===30172)) {
       const [w,d,h]=footprints[key];
       item.block=rectangle(w,-d,d);
       if(h>200) world.solids.push({pts:item.block,lo:y,hi:y+h*scale});
     }
     if(key==='pier') item.deck={poly:rectangle(91,-300,0),y};
+    if(key==='piles' || key==='wellhead' || (id==='willow' && x===30172)) item.landmark=true;
     if(key==='willow') world.street.trunks.push({root:[x,bank,z],r:19*scale});
     if(key==='parasol') item.shade=items.length%3===0?2:1;
     items.push(item);

@@ -20,8 +20,8 @@ function checkDistrict(id,meshes,scene) {
   const street={trunks:[]};
   const sh={at:()=>[0,0,0],deck:()=>0,W:0};
   const market=districtMarket(id,meshes,{street,bridge:{sh},solids:[]},scene.bank);
-  assert.equal(market.length,{bridge:29,gate:49,tavern:42,grain:41}[id]);
-  assert.equal(street.trunks.length,{bridge:15,gate:12,tavern:12,grain:11}[id]);
+  assert.equal(market.length,{bridge:29,gate:49,tavern:42,grain:41,road:30,willow:38,end:34}[id]);
+  assert.equal(street.trunks.length,{bridge:15,gate:12,tavern:12,grain:11,road:12,willow:15,end:11}[id]);
   for(const key of districtProps[id]||[]) assert.ok(market.some(item=>item.key===key),'unused '+key);
   for(const item of market) {
     assert.ok(item.model.every(Number.isFinite) && item.radius>0,item.key);
@@ -64,7 +64,7 @@ function checkDistrict(id,meshes,scene) {
 }
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url));
-const scenes={bridge:16,grain:17,gate:15,tavern:13};
+const scenes={bridge:16,grain:17,gate:15,tavern:13,road:5,willow:6,end:11};
 for(const [id,count] of Object.entries(scenes)) {
   const scene=JSON.parse(read('assets/world/'+id+'/scene.json'));
   const loaded=new Set();

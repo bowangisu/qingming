@@ -98,6 +98,8 @@ def render(model, voices, *roles):
     folder.mkdir(parents=True, exist_ok=True)
     for role in [r for r in roles if not r.startswith('--')] or cast:
         voice, speed = cast[role], SPEED.get(role, 1.0)
+        if voice == 'local':
+            continue
         if chinese:
             voice = MANDARIN[voice]
             assert translations[role].keys() == clips[role].keys(), role

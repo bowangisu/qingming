@@ -1,4 +1,5 @@
 import { mandarin } from './mandarin.js';
+import { cast } from './conversations.js';
 
 // Only the selected line is fetched. Its actual waveform drives the speaker's face.
 export function dialogue(onChange) {
@@ -37,8 +38,14 @@ export function dialogue(onChange) {
   function stop() {
     request++;
     if(current) {
-      const {source,gain}=current;
+      const {source,gain,utterance}=current;
       current=null;
+      if(utterance) {
+        utterance.onend=utterance.onerror=null;
+        speechSynthesis.cancel();
+        show();
+        return;
+      }
       source.onended=null;
       gain.gain.setTargetAtTime(0,ctx.currentTime,.006);
       source.stop(ctx.currentTime+.03);
@@ -52,6 +59,26 @@ export function dialogue(onChange) {
     const id=request;
     try {
       if(!line?.key) throw Error('No voice line');
+      // Extra country residents use an installed voice. Keep the same
+      // caption, mute, stop, language and replay controls as recorded clips.
+      if(cast[line.role]==='local') {
+        const voice=new SpeechSynthesisUtterance(language==='zh'?mandarin[line.role][line.key]:line.text);
+        voice.lang=language==='zh'?'zh-CN':'en-US';
+        const voices=speechSynthesis.getVoices().filter(v=>v.localService && v.lang.replace('_','-')===voice.lang);
+        const preferred=language==='zh'?/Tingting|Meijia|Xiaoxiao|Flo/i:/Samantha|Victoria|Karen|Zira|Flo/i;
+        const choice=voices.find(v=>preferred.test(v.name))||voices[0];
+        if(choice) voice.voice=choice;
+        voice.rate=.94;
+        voice.onend=voice.onerror=event=>{
+          if(id!==request) return;
+          if(event.type==='error') status.textContent='Voice unavailable. Try Replay.';
+          current=null; show();
+        };
+        speechSynthesis.speak(voice);
+        current={utterance:voice};
+        show();
+        return;
+      }
       const folder=language==='zh'?'assets/voices/zh/':'assets/voices/';
       const url=folder+line.role.toLowerCase().replaceAll(' ','-')+'-'+line.key+'.mp3';
       if(!ctx) {
@@ -113,7 +140,7 @@ export function dialogue(onChange) {
     stop,
     say(role,lines,text) {
       const key=Object.keys(lines).find(k=>lines[k]===text);
-      line={role,key};
+      line={role,key,text};
       showLanguage();
       play();
     },
@@ -121,6 +148,7 @@ export function dialogue(onChange) {
     get enabled(){return enabled && !status.textContent},
     expression() {
       if(!current) return 0;
+      if(current.utterance) return speechSynthesis.speaking ? .45+.32*Math.sin(performance.now()*.032) : 0;
       meter.getFloatTimeDomainData(samples);
       let power=0;
       for(const x of samples) power+=x*x;

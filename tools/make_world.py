@@ -654,6 +654,10 @@ def main(spec_path, master_path, out_dir):
     scene = {'map': spec['map'], 'region': R, 'bank': spec['bank'],
              'paint': {'files': ['paint-0.webp', 'paint-1.webp'], 'size': [W, H]}, 'masks': {'file': 'masks.webp', 'scale': MASK},
              'tone': {'file': 'tone.png', 'scale': TONE}, 'silk': {'file': 'silk.webp', 'size': list(silk.shape[1::-1]), 'tone': [round(float(v), 1) for v in silk_tone]}}
+    # The opening stream has no separate water swatch. Its water uses
+    # the local silk tone with the same live reflections as the Bian.
+    if 'stream' in spec:
+        scene['river'] = spec['stream']['poly']
     if 'river' in spec:
         wat = flat_ratio(master, spec['swatch']['water']); save(wat * 128, out / 'water.webp')
         water_tone = np.median(rgb[water > .5], 0)

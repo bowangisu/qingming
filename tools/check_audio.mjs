@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright');
 const base=process.argv[2] || 'http://127.0.0.1:8091';
-const browser=await chromium.launch();
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:['--mute-audio']});
 try {
   const page=await browser.newPage();
   // Exercise the same conversation markup and audio modules without starting WebGL.
@@ -66,10 +66,10 @@ try {
     }
     return spoken.size/4;
   });
-  assert.equal(checked,162);
+  assert.equal(checked,168);
   console.log(checked,'individual menus and repeat visits passed');
   const summary=await page.evaluate(async()=>{
-    const {scripts}=await import('./src/conversations.js');
+    const {scripts,cast}=await import('./src/conversations.js');
     const {mandarin}=await import('./src/mandarin.js');
     const ctx=new OfflineAudioContext(1,1,24000);
     const clips=[];
@@ -77,6 +77,7 @@ try {
     for(const [role,lines] of Object.entries(scripts)) {
       for(const key in lines) {
         if(!mandarin[role]?.[key]?.match(/\p{Script=Han}/u)) throw Error(role+' '+key+' untranslated');
+        if(cast[role]==='local') continue;
         const file=role.toLowerCase().replaceAll(' ','-')+'-'+key+'.mp3';
         for(const folder of ['','zh/']) clips.push('assets/voices/'+folder+file);
       }
@@ -98,7 +99,7 @@ try {
     return {roles:Object.keys(scripts).length,count,seconds};
   });
   console.log(summary);
-  assert.equal(summary.roles,162);
+  assert.equal(summary.roles,168);
   assert.equal(summary.count,679*2);
   await page.evaluate(async()=>{
     document.body.classList.add('ready');

@@ -44,6 +44,22 @@ export function festival(G,S) {
       if(i && j) indices.push(k-10,k-1,k,k,k-9,k-10);
     }
   }
+  let tablet;
+  const zhao=S.models.find(m=>m.id==='zhao-shop');
+  if(zhao) {
+    const board=document.createElement('canvas');
+    board.width=768; board.height=192;
+    const g=board.getContext('2d');
+    g.fillStyle='#543726';g.fillRect(0,0,768,192);
+    g.strokeStyle='#d8ab69';g.lineWidth=5;g.strokeRect(9,9,750,174);
+    g.font='bold 142px "Kaiti SC", "STKaiti", "Noto Serif CJK TC", serif';
+    g.fillStyle='#f1d599';g.textAlign='center';g.textBaseline='middle';
+    for(const [i,c] of [...'趙太丞家'].entries()) g.fillText(c,648-i*176,101,161);
+    const [a,,c]=zhao.foot.pts,x=(a[0]+c[0])/2,z=a[1]-119,y=zhao.arch.y[1]-16;
+    posts.box(x,y-26,z+5,216,56,9,0x563822);
+    for(const dx of [-95,95]) posts.rod([x+dx,y-4,z],[x+dx,y+7,z+56],3,0x64402a);
+    tablet={ink:G.texture(board),corners:[[x-104,y,z],[x+104,y,z],[x-104,y-52,z],[x+104,y-52,z]]};
+  }
   const cup=sculpture(),flask=sculpture();
   cup.form(0,0,0,[[0,2.2],[1,2.4],[2,3.5],[4.7,5.1],[5,5.15],[5,4.63],[4.3,4.4]],0xadc3ac,24);
   cup.rod([0,4.4,0],[0,4.55,0],4.6,0x854820,4.6,24);
@@ -54,7 +70,7 @@ export function festival(G,S) {
   flask.rod([0,10,0],[0,12,0],6.6,0x9f3924,4.8,20);
   const upload=m=>G.mesh(m.vertices,m.indices);
   return {cup:upload(cup),flask:upload(flask),
-    signs:indices.length && {fabric:G.mesh(vertices,indices),poles:upload(posts),ink:G.texture(sheet)}};
+    signs:indices.length && {fabric:G.mesh(vertices,indices),poles:upload(posts),ink:G.texture(sheet),tablet}};
 }
 
 // In the local +X facing frame, track the porter or the approaching bow.

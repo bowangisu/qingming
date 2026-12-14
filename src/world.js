@@ -11,7 +11,7 @@
 import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls, wallPlan } from './construction.js';
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
-import { buildStreet, companions } from './street.js';
+import { buildStreet, companions, women } from './street.js';
 import { renderQuality } from './quality.js';
 import { districtMarket, drawMarket, wharfRoute } from './morning.js';
 import { daylight, sunSlope, morningSlope, drawSky, buildHorizon } from './daylight.js';
@@ -931,7 +931,12 @@ function buildStanding(studies) {
   }
   // houses, sheds, awnings, umbrellas: painted meshes from the bake, and their plain timbers
   const dressed = (S.models || []).map(m => {
-    if(SCENE==='tavern' && studies.has('prop/parasol') && m.foot?.kind==='disc') {
+    // Retain the surveyed footprints, route data and comparison subjects.
+    // Only suppress an old mesh once its replacement has loaded.
+    if((studies.has('prop/parasol') && m.foot?.kind==='disc' && ['tavern','end'].includes(SCENE)) ||
+       (m.id==='plank-bridge' && studies.has('prop/piles')) ||
+       (m.id==='cottage' && studies.has('prop/cottage')) ||
+       (m.id==='well' && studies.has('prop/wellhead'))) {
       return {...m,pos:[],edges:[],plain:null};
     }
     const studyHall=studies.get(m.id);
@@ -1305,7 +1310,8 @@ function peopleQuads(view, t, e) {
         p.on==='deck' ? Math.atan2(sh.b[1],sh.b[0])+(i%2?1.3:-1.3) : i*2.4;
       const gait = loop && !REDUCED ? Math.sin(Math.PI*clock*loop.speed/22) : 0;
       const size = S.walker.height*(.81+(i%5)*.032);
-      const actor = world.street.actor(i%7,pos,size/100,angle,gait,0,alpha,haul ? .18+hl.pull*.13 : (lean+bob*.3)/size);
+      const variant=women[SCENE]?.[p.sprite]??i%7;
+      const actor = world.street.actor(variant,pos,size/100,angle,gait,0,alpha,haul ? .18+hl.pull*.13 : (lean+bob*.3)/size);
       actor.passing=loop && !REDUCED ? Math.cos(Math.PI*clock*loop.speed/22) : 0;
       out.push({...actor,h:size,i,npc:p.sprite});
       continue;
@@ -1321,6 +1327,16 @@ function peopleQuads(view, t, e) {
 // world's X as painted instead of turning to face the camera
 function treeQuads(view, t, e) {
   const A = S.sprites, out = [], uvOf = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [x / A.size[0], y / A.size[1]]);
+  for(const {id,pos,key,angle} of world.street?.neighbors||[]) {
+    const actor=world.street.actor(key,pos,S.walker.height*.01,angle,0);
+    actor.npc=id;
+    out.push(actor);
+    if(id==='mother') {
+      const child=world.street.actor(17,[1263,S.bank,307],S.walker.height*.0056,1.63,0);
+      child.look=.23;
+      out.push(child);
+    }
+  }
   for (const [i, T] of (S.trees || []).entries()) {
     const [x0, y0, x1, y1] = A.rects[T.sprite], h = y1 - y0, [ax, ay] = T.anchor;
     const sway = REDUCED ? 0 : T.sway * (Math.sin(t * .9 + i * 2) + .4 * Math.sin(t * 2.3 + i));
@@ -1360,7 +1376,7 @@ function treeQuads(view, t, e) {
         out.push(draught);
       }
       if (companions[T.id]) {
-        for (const dx of companions[T.id]) out.push({...world.street.actor((i+Math.abs(dx))%7,
+        for (const dx of companions[T.id]) out.push({...world.street.actor(women[SCENE]?.[T.id+dx]??(i+Math.abs(dx))%7,
           [pos[0]+dx,pos[1],pos[2]+Math.sign(dx)*21],scale,yaw+.5,gait,walked,alpha),npc:T.id+dx});
       }
       continue;
@@ -1387,7 +1403,7 @@ function crowdQuads(view) {
     if (world.street) {
       const angle = Math.atan2(b[1]*p.v,b[0]*p.v);
       const edge = Math.min(p.s + Ln.ext + 40, Ln.L + Ln.ext + 40 - p.s);
-      const pedestrian=world.street.actor(S.crowd.people.indexOf(F)%7,pos,p.h/100,angle,
+      const pedestrian=world.street.actor(women[SCENE]?.[p.npc]??S.crowd.people.indexOf(F)%7,pos,p.h/100,angle,
         REDUCED?0:Math.sin(p.phase*Math.PI),0,clamp(edge/60,0,1));
       pedestrian.passing=REDUCED?0:Math.cos(p.phase*Math.PI);
       pedestrian.npc=p.npc;
@@ -1744,6 +1760,9 @@ function setupHome() {
   // working end of both landings in the initial landscape view.
   if(MORNING && SCENE==='tavern') {cam.dist=1750; cam.pitch=rad(23)}
   if(MORNING && SCENE==='grain') {cam.dist=1660; cam.pitch=rad(23)}
+  if(MORNING && SCENE==='road') {cam.dist=1210;cam.yaw=rad(21);cam.pitch=rad(25)}
+  if(MORNING && SCENE==='willow') {cam.dist=1100;cam.yaw=rad(31);cam.pitch=rad(18)}
+  if(MORNING && SCENE==='end') {cam.dist=1420;cam.yaw=rad(-23);cam.pitch=rad(28)}
 }
 
 const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
@@ -1847,6 +1866,7 @@ function drawStanding(F, view, mirrored = false) {
     if(signs) {
       G.draw(signs.poles,{mode:18});
       G.draw(signs.fabric,{mode:24,tex:signs.ink});
+      if(signs.tablet) G.quad(signs.tablet.corners,{mode:4,tex:signs.tablet.ink});
     }
     for (const tree of world.street.trees) if (visible(tree)) G.draw(tree.mesh,{mode:17});
     for (const a of F.sprites) {
@@ -2413,7 +2433,7 @@ function render(dt, t, draw=true, storyTime=t) {
   }
   if(MORNING && world.opening && !cam.focus && !chat?.open && cam.dist>900) {
     const {x,z,offset}=world.opening;
-    const weight=smooth(900,1540,cam.dist)*(1-smooth(70,520,Math.hypot(pos[0]-x,pos[2]-z)));
+    const weight=smooth(900,world.opening.wide,cam.dist)*(1-smooth(70,520,Math.hypot(pos[0]-x,pos[2]-z)));
     for(let i=0;i<3;i++) tgt[i]+=offset[i]*weight;
   }
   // Keep the head inside a close frame over the crest of a running jump.
@@ -2826,6 +2846,12 @@ async function start() {
   else if (params.has('meet') && world.street) {
     cam.p=cam.pTarget=1; cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
     cam.yaw=SCENE==='bridge'?rad(34):HOME.yaw; cam.pitch=rad(16); cam.snap=true;
+    const guest=world.street.neighbors.find(n=>n.id===params.get('meet'));
+    if(guest) {
+      const [x,,z]=guest.pos;
+      const at=SCENE==='end'?[x,z-75]:[x+90*Math.cos(guest.angle),z+90*Math.sin(guest.angle)];
+      if(placePorter(...at)) meet(guest.pos);
+    }
     // A view into the circle of listeners from its open side.
     if(SCENE==='tavern' && params.get('meet')==='storyteller') {
       const [x,,z]=S.trees.find(t=>t.id==='storyteller').p;
@@ -3010,8 +3036,9 @@ function install(pack,side) {
   G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770),world.market);
   gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
   setupPorter();
-  const offset={gate:[-270,114,5],tavern:[-155,82,210],grain:[44,-22,-275]}[SCENE];
-  if(MORNING && offset) world.opening={offset,x:P0.x,z:P0.z};
+  const offset={gate:[-270,114,5],tavern:[-155,82,210],grain:[44,-22,-275],
+    road:[-112,-28,-40],willow:[45,40,172],end:[310,50,292]}[SCENE];
+  if(MORNING && offset) world.opening={offset,x:P0.x,z:P0.z,wide:Math.min(1540,cam.dist)};
   chat=null;
   $('#boat-view').hidden=!world.boat?.frame;
   if(world.street) {

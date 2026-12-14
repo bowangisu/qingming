@@ -56,6 +56,10 @@ export function catalogue(id,s,world,life,actors) {
     add(boat?traffic:figures,key,label,box,[x,y+(boat?105:54)*scale,z],Math.max(158,actor.sw*1.6)*scale);
   }
   for(const t of life.standees||[]) if(t.poly) person(t.id,bounds(t.poly));
+  if(id==='end') {
+    person('mother',[1473,709,1601,901]);
+    person('aunt',[1539,700,1657,903]);
+  }
   for(const group of life.people||[]) {
     const people=s.people.filter(p=>p.group===group.id);
     group.heads.forEach(([u,v])=>{

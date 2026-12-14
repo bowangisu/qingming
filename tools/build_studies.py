@@ -436,10 +436,10 @@ def build(names):
         bpy.ops.wm.save_as_mainfile(filepath=str(OUTPUT/'studies.blend'),compress=True)
 
 
-def seller(portrait=None):
+def seller(portrait=None,market=False):
     m=Model(0,1)
     skin=0xc88960
-    coat=0x78534a
+    coat=0x8f5062 if market else 0x78534a
     cuff=0x443637
     rng=random.Random(5)
     # Cloth panels and cuffs hang off the game's shoulder, hip and elbow pivots.
@@ -488,6 +488,16 @@ def seller(portrait=None):
           (59,0,0,8.29,11),(65,.2,0,8.76,11.6),(72,.31,0,8.71,13.1),
           (76,0,0,7.08,13),(78,0,0,5.16,9.4),(80,0,0,3.6,4.61)]
     m.loft(robe,coat,56,3,pleat)
+    if market:
+        def gathers(p,a,row):
+            x,y,z=p
+            fold=cos(13*a+y*.019)+.18*sin(25*a)
+            return (x+.96*fold*cos(a),y+.25*sin(6*a),z+.96*fold*sin(a)),rgb(0x465e5b)*(.92+.17*fold)
+        m.loft([(y,0,0,r,w) for y,r,w in [(11,17,18),(12,17.2,18.2),(19,16.4,17.9),
+                (32,14.6,16.9),(44,11.8,14.4),(50,9.2,12.25)]],TEAL,72,3,gathers)
+        for y in (12,14):
+            m.loft([(v,0,0,17.1,18) for v in (y,y+.89)],IVORY,72,1,
+                   lambda p,a,row:(gathers(p,a,row)[0],rgb(IVORY)))
     for y,h,r,w,c in [(49,.6,9.9,12.24,ROPE),(49.6,4.34,9.8,12.17,DARK),(53.9,.71,9.58,12,ROPE)]:
         m.loft([(y,0,0,r,w),(y+h,0,0,r,w)],c,36,1)
     m.loft([(79.15,.4,0,5.6,5.95),(80.43,.45,0,5.43,5.74),(80.81,.36,0,4.18,4.19)],IVORY,32)

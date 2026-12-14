@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { people } from '../src/conversations.js';
-import { buildStreet, companions, sculpture } from '../src/street.js';
+import { buildStreet, companions, sculpture, women } from '../src/street.js';
 import { person } from '../src/figures.js';
 
 // Both versions use the same feet, grips and attachment points. In
@@ -52,6 +52,16 @@ for (const name of ['road','willow','grain','bridge','gate','tavern','end']) {
   },()=>.48);
   assert.ok(street.trees.length);
   const speakers=new Set(scene.people?.map(p=>p.sprite));
+  for(const {id,key,pos} of street.neighbors) {
+    assert.ok(!scene.river || !inside(pos,scene.river),id+' in water');
+    assert.equal(women[name][id],key);
+    speakers.add(id);
+  }
+  for(const [id,key] of Object.entries(women[name])) {
+    assert.ok(people[name][id],name+' '+id+' missing dialogue');
+    const actor=street.actor(key,[0,110,0],1,0);
+    assert.ok(actor.pedestrian && actor.small<actor.medium && actor.medium<actor.mesh,id);
+  }
   if(scene.crowd) for(let i=0;i<(scene.crowd.n??11);i++) speakers.add('passer-'+i);
   for (const [i,t] of scene.trees.entries()) {
     if (scene.river) assert.equal(inside(t.p,scene.river), t.p[1]<scene.bank, name+' '+t.id+' river placement');

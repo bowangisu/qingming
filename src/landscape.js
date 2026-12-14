@@ -145,8 +145,9 @@ export function landscape(G,scene,S,world,center,random) {
       const approach=S.bridge && S.bridge.feet.some(p=>near(x,z,p)<299);
       const wharf=scene==='grain'?sat((Math.abs(x-27650)-360)/180):
         sat((Math.min(near(x,z,[19215,1780]),near(x,z,[18400,650]))-185)/233);
-      const wild=approach?0:sat(.39+.51*Math.sin(s*.009)+.36*Math.sin(s*.021))*wharf;
-      const bulge=wild*(68+29*Math.sin(s*.032)+range(-9,10)),rim=range(2,6)+wild*range(3,17);
+      const stream=scene==='road';
+      const wild=stream?1:approach?0:sat(.39+.51*Math.sin(s*.009)+.36*Math.sin(s*.021))*wharf;
+      const bulge=stream?23+8*Math.sin(s*.033)+range(-4,5):wild*(68+29*Math.sin(s*.032)+range(-9,10)),rim=range(2,6)+wild*range(3,17);
       const height=B+range(1,4)+wild*range(0,11);
       const base=vertices.length/8;
       const row=shore.length/8;
@@ -168,7 +169,7 @@ export function landscape(G,scene,S,world,center,random) {
       }
       last=base;
       if(near(x,z,center)>2410) continue;
-      const endOfBridge=S.bridge && S.bridge.feet.some(p=>near(x,z,p)<105);
+      const endOfBridge=stream ? Math.abs(x-36208)<212 && Math.abs(z-254)<97 : S.bridge && S.bridge.feet.some(p=>near(x,z,p)<105);
       const green=.47+.38*Math.sin(s*.041)+.17*Math.sin(s*.113);
       if(!endOfBridge && green>.42) {
         for(let j=0;j<4;j++) tuft(...at(range(-8,rim),height-2,range(-13,13)),range(12,33));

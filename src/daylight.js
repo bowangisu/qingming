@@ -4,6 +4,9 @@
 export const sunSlope = [1.06,-1.11];
 // Side light along the approach, front light on the shopfronts.
 export function morningSlope(scene) {
+  if(scene==='road') return [1.23,.61];
+  if(scene==='willow') return [-1.16,.74];
+  if(scene==='end') return [-.87,-1.09];
   if(scene==='gate') return [1.19,-.64];
   if(scene==='tavern') return [-.91,-1.02];
   if(scene==='grain') return [-1.16,-.76];

@@ -24,7 +24,7 @@ function plan(id,scene,first,morning) {
   const jobs=[];
   for(const [name,item] of Object.entries(studies)) {
     if(item.scene!==id || (first && item.origin)) continue;
-    jobs.push([name,item.subject,item.origin && [item.origin]]);
+    jobs.push([name==='seller' && morning?'tea-vendor':name,item.subject,item.origin && [item.origin]]);
   }
   if(first) return jobs;
   // The tavern already has a painted subject called "parasol".
@@ -44,7 +44,7 @@ function plan(id,scene,first,morning) {
     jobs.push(['grain','grain-boat']);
     for(const key of ['boat-2','boat-3','boat-left']) jobs.push(['barge',key]);
   }
-  if(!['bridge','grain','gate','tavern'].includes(id)) return jobs;
+  if(!['bridge','grain','gate','tavern'].includes(id) && !(morning && id==='end')) return jobs;
   for(const m of scene.models) {
     if(m.arch?.style!=='shop' && !(id==='grain' && ['tea-shed','upper-shed','hall'].includes(m.id))) continue;
     const [[x,z],[u,v],[a,b],[p,q]]=m.foot.pts;

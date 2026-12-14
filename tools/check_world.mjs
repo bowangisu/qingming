@@ -63,9 +63,17 @@ try {
         check(w.state.y === 110, 'passage height');
       }
       if (scene === 'road') {
+        for(const z of [38,147,380]) check(w.ground(36200,z)===null,'river is walkable '+z);
+        for(let i=0;i<=100;i++) {
+          const x=35950+5*i,z=254-(x-36209)*.0875;
+          check(w.ground(x,z)!==null,'gap in plank bridge '+x);
+        }
         for (const [x,z,y] of [[35984,274,120],[36001,273,130],[36200,250,140],[36417,236,130],[36434,235,120]]) {
           check(w.ground(x,z) === y, 'plank approach at ' + x);
         }
+        draw({x:35945,z:277,yaw:-95-w.info().home.yaw,pitch:18,dist:640});
+        for(let i=0;i<133;i++) w.tick(.05,21+i*.05,['up'],i===132);
+        check(w.state.x>36435 && w.state.y===110,'could not walk across the river');
       }
       if (scene === 'tavern') {
         if(!painted) check(w.ground(4056,245)===null,'walked through tea table');

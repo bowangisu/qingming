@@ -2,7 +2,6 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Qingming · Interactive comparison</title>
 <style>
 *{box-sizing:border-box}
@@ -30,10 +29,13 @@ main{max-height:calc(100dvh - 180px);margin:auto}
 </style>
 <header><b lang="zh">虹橋</b><h1>Rainbow Bridge</h1><a href="../../world.html?scene=bridge&amp;river&amp;quality=auto">Play the scene ↗</a></header>
 <nav aria-label="Choose a district">
+<button data-id="road">Charcoal Road</button>
+<button data-id="willow">Willow Path</button>
+<button data-id="grain">Grain wharf</button>
 <button data-id="bridge">Rainbow Bridge</button>
 <button data-id="gate">City gate</button>
 <button data-id="tavern">Sun tavern</button>
-<button data-id="grain">Grain wharf</button>
+<button data-id="end">Dr. Zhao’s Well</button>
 <select aria-label="Camera angle"></select></nav>
 <main>
 <img id="after" src="after-0.jpg" alt="New game view">
@@ -49,6 +51,9 @@ slider.oninput=()=>move(slider.value);
 $('#left').onclick=()=>move(100);
 $('#right').onclick=()=>move(0);
 const scenes={
+  road:['板橋','Charcoal Road','Plank bridge','At the water','Opening view'],
+  willow:['春柳','Willow Path','Sedan procession','Farmstead','Opening view'],
+  end:['水井','Dr. Zhao’s Well','Market square','Well curb','Opening view'],
   bridge:['虹橋','Rainbow Bridge','River arch','Market','On foot','Freighter'],
   gate:['城門','City gate','Gate tower','Caravan','Opening view'],
   tavern:['正店','Sun tavern','Balcony','Street level','Opening view'],

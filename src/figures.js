@@ -111,12 +111,13 @@ function faceX(y,z,shape=0) {
 }
 
 export function head(m,place,variant,style,detail=true,hero=false) {
-  const skin=complexions[variant%7], beard=variant%3===2||style==='wrap';
+  const coiffure=style==='coiled';
+  const skin=complexions[variant%7], beard=!coiffure && (variant%3===2||style==='wrap');
   const shape=[.7,-.85,1,-.6,.35,-.24,.9][variant%7];
   const yaw=style==='wrap'?-.07:(variant%3-1)*.17;
   const tilt=style==='wrap' ? -.035:(variant%4-1)*.035;
   const at=(x,y,z)=>{
-    const jaw=1+shape*.078*bell((y-2.3)/2.4);
+    const jaw=1+(shape*.078-(coiffure?.105:0))*bell((y-2.3)/2.4);
     const X=x*Math.cos(tilt)+y*Math.sin(tilt), Z=z*jaw*(.99+.034*shape);
     return place(X*Math.cos(yaw)-Z*Math.sin(yaw),y*Math.cos(tilt)-x*Math.sin(tilt),Z*Math.cos(yaw)+X*Math.sin(yaw));
   };
@@ -130,7 +131,7 @@ export function head(m,place,variant,style,detail=true,hero=false) {
     const stubble=beard ? .21*bell((y-.85)/1.31)+.09*bell((y-2.7)/1.1)*bell(v/2.08):0;
     const occlusion=.15*socket+.22*bell((y-3.85)/.19)*bell(v/1.15)+.09*bell((y-1.86)/.25)*bell(v/1.32);
     const shade=(.57+.43*f)*(1-.14*s*s)*(1-stubble)*(1-facing*occlusion);
-    const base=skin-Math.floor(14*blush+5*socket)*257;
+    const base=skin-Math.floor((coiffure?24:14)*blush+5*socket)*257;
     return [at(c>0?front(y,z):x+c*r,y,z),tint(base,shade)];
   })));
   for(const s of [-1,1]) {
@@ -148,7 +149,8 @@ export function head(m,place,variant,style,detail=true,hero=false) {
     }
     m.finish=3;
     const arch=(variant%4)*.067;
-    line(0x382421,[[.71,7.48,.04],[1.34,7.58,.156],[2.12,7.69+arch,.188],[2.86,7.73+arch,.156],[3.56,7.56,.11],[4.11,7.27,.017]]);
+    if(coiffure) line(0x452e27,[[.65,7.6,.03],[1.36,7.72,.126],[2.16,7.82+arch,.139],[2.96,7.76+arch,.12],[3.5,7.53,.08],[4,7.31,.01]]);
+    else line(0x382421,[[.71,7.48,.04],[1.34,7.58,.156],[2.12,7.69+arch,.188],[2.86,7.73+arch,.156],[3.56,7.56,.11],[4.11,7.27,.017]]);
     if(detail) {
       for(let i=0;i<13;i++){
         const t=i/13, v=.78+t*2.97,h=7.47+(.25+arch)*Math.sin(t*3.12);
@@ -205,7 +207,9 @@ export function head(m,place,variant,style,detail=true,hero=false) {
     return [at(-1.04+7.43*c*r,y,5.89*s*r),tint(hair,.87+.19*t)];
   })));
   m.finish=1;
-  if(style==='straw') {
+  if(coiffure) {
+    hairpins(m,at,variant,detail);
+  } else if(style==='straw') {
     form(m,at,[[9.6,5],[9.1,14,14,0,0,.62],[9.7,14.1],[13.2,8],[16.3,2],[16.6,.1]],straw,24);
     if(detail) for(let j=0;j<24;j++) {
       const c=Math.cos(j*tau/24), s=Math.sin(j*tau/24);
@@ -495,7 +499,120 @@ function travelClothes(m,at) {
   m.moving(0);
 }
 
+// Jacket, pleated skirt, sash and hair ornament. The same combinations
+// and silhouettes are kept on the small meshes used across the river.
+const dresses=[
+  [0xc98060,0x394f54,0xe1b36c,0xf5ce82],
+  [0x527875,0xa84b38,0xd9b985,0xe9b397],
+  [0xb45440,0x64506a,0xecd2a2,0xffdfbd],
+  [0xd7b87f,0x485f73,0x993c2c,0xe98367],
+  [0x8c5862,0x5a6651,0xe4b875,0xdca263],
+  [0x7a988e,0x754534,0xebca99,0xf3d7ae],
+  [0x8f5062,0x465e5b,0x49383a,0xf4dd9c]
+];
+function hairpins(m,at,v,detail) {
+  m.finish=3;
+  if(v===6) {
+    form(m,at,[[1,1,1,-6],[5,3.6,4,-6],[9,1,2,-6]],hair,10);
+    m.finish=1;
+    form(m,at,[[10,6],[10,14],[10.5,14],[16.5,1]],straw,18);
+    return;
+  }
+  const accent=dresses[v][3], n=detail?20:9, low=v%3===0;
+  const x=low?-6.4:-2.9, y=low?11.7:15.3;
+  form(m,at,[[y-4,2,3,x],[y-2,4.7,5.2,x],[y+.7,4.4,4.8,x-.5],
+    [y+2.3,4.25,4.61,x-.45],[y+3.7,3.2,3.7,x],[y+4.45,1.94,2.21,x],[y+4.7,.1,.15,x]],hair,n);
+  stroke(m,at,0xe1b862,[[x,y-1,-7.5,.22],[x,y+1,8,.32]],6);
+  for(const s of [-1,1]){
+    stroke(m,at,hair,[[4.6,10,1*s,.65],[2,9,4.7*s,1.25],[-1,7.6,5.31*s,1.4],[-6,6,3*s,2],[x,y,0,1.4]],n);
+    if(detail) {
+      stroke(m,at,0xc19550,[[.2,4.1,5.43*s,.12],[.4,2.2,5.68*s,.15]]);
+      form(m,at,[[1.4,.05,.05,.4,5.67*s],[1.95,.39,.4,.4,5.67*s],[2.5,.12,.12,.4,5.67*s]],ivory,8);
+      for(let j=0;j<6;j++) stroke(m,at,j%2?0x42312a:0x241e1d,
+        [[3.8,10+j*.35,2.6*s,.1],[.1,10+j*.47,(5.8-j*.29)*s,.145],[-4,10+j*.56,4.4*s,.14],[x,y+1,2*s,.05]]);
+    }
+    if(s<0 && v%2) continue;
+    for(let j=0;j<(m.distant?1:5);j++){
+      const a=j*tau/5,p=x+1.7+Math.cos(a)*1.33,h=y+.8+1.33*Math.sin(a),r=m.distant?1.91:1.09;
+      form(m,at,[[h-r,.2,.2,p,5*s],[h-.55*r,.84*r,.65,p,5*s],[h,r,.87,p,5*s],
+        [h+.64*r,.85*r,.68,p,5*s],[h+r,.22,.15,p,5*s]],accent,8);
+    }
+  }
+}
+
+function woman(m,v) {
+  const [coat,skirt,sash]=dresses[v],skin=complexions[v];
+  const detail=!m.medium&&!m.distant, n=detail?64:m.distant?14:32;
+  const at=(x,y,z)=>[x+.034*Math.max(0,y-55),y,z];
+  const fitted=(x,y,z)=>at(x*.94,y,z*.91);
+  const hem=v===0||v===5?15:9;
+  if(m.distant) {
+    for(const s of [-1,1]) {
+      m.moving(s);
+      stroke(m,at,0xb09877,[[1.6*s,3,5.46*s,2.8],[1,25,5.46*s,4]],6);
+      stroke(m,at,ink,[[-3,3,5.46*s,2.4],[8,3,5.46*s,2.35]],6);
+    }
+    m.moving(0);
+    form(m,fitted,[[46,10,12],[58,8,11],[72,9,14],[77,7,12],[81,5,6]],coat,10);
+    stroke(m,fitted,ivory,[[5,80,5,1.38],[10,68,-1,1.12],[9,58,-7,.78]]);
+  } else {
+    legs(m,at,skirt,false,false,false);
+    tunic(m,fitted,coat,42,v,detail);
+  }
+  m.finish=1;
+  const bands=[[hem,.48],[hem+.85,1.05],[hem+2,.87],[hem+4,1],[hem+5,.83],[26,.94],[39,1],[49,.89],[55,.67],[58,.96]];
+  surface(m,bands.map(([y,b],j)=>ring(n,(c,s,a)=>{
+    const f=(58-y)/(58-hem), fold=.76*Math.cos(a*13+.11*Math.sin(y*.12))+.28*Math.sin(6*a+v);
+    const r=fold*(.4+.65*f);
+    return [at((9.3+7.5*f+r)*c,y+.32*f*Math.cos(4*a),(11.8+6.2*f+r)*s),
+      tint(j===1||j===3?sash:skirt,b*(.94+.18*fold-.13*s*s)),a*15,y];
+  })));
+  form(m,at,[[51.8,10.7,13.91],[53,11.1,14.03],[56,10.74,13.4],[58.8,10.29,13.2]],sash,n);
+  for(const s of [-1,1]) stroke(m,at,sash,[[9.4,57,2,1.25],[11.4,51,2+s*2,1.7],[13.5,40,3+s*3,1.15],[14.8,32+s*3,3+s*4,.72]]);
+  m.finish=2;
+  form(m,at,[[77,4.4],[81,3.5],[86,3.7,3.6,1.4]],skin,9);
+  m.moving(6);
+  const face=(x,y,z)=>at(1.8+.95*x,82.3+y,.97*z);
+  if(m.distant){
+    form(m,face,[[0,3,3,2],[4,6.1,5.25],[9,6.1,5],[12,3.4]],skin,9);
+    form(m,face,[[5,4,5,-2],[9,7,6,-.7],[13,5.3,4.9,-1],[14,2]],hair,9);
+    hairpins(m,face,v,false);
+  } else head(m,face,v,'coiled',detail);
+  for(const s of [-1,1]){
+    const shoulder=at(0,73,s*10),elbow=at(2,56,s*15),grip=at(8,41,16*s);
+    m.moving(2*s);
+    if(m.distant){
+      stroke(m,at,coat,[[0,76,9*s,4],[2,56,15*s,6],[6.8,44,16*s,5]],7);
+      stroke(m,at,skin,[[7,45,16*s,2.5],[8,40,16*s,2.1]]);
+    } else arm(m,shoulder,elbow,grip,[0,0,1],coat,skin,detail,v);
+    if(s===-1 && (v===2 || v===5)) {
+      // Spring sprays sit in the hand and follow the forearm bone.
+      for(let j=-1;j<2;j++) {
+        const a=22+j*6,h=56-j*j*3;
+        stroke(m,at,0x66632c,[[4,36,-16,.55],[9,42,-17,.57],[a,h,-19+j,.34]]);
+        for(let k=0;k<3;k++){
+          const u=a+1.45*Math.sin(k*2.1),v=h+1.54*Math.cos(k*2.1);
+          form(m,at,[[v-1.6,.43,.4,u,-19+j],[v,1.91,1.4,u,-19+j],[v+1.6,.24,.2,u,-19+j]],j===0?0xd37854:0xffdeab,6);
+        }
+      }
+    }
+  }
+  m.moving(0);
+}
+
 export function person(m,variant,role='',x=0,y=0,z=0) {
+  if(variant>=10 && variant<10+dresses.length) return woman(m,variant-10);
+  if(variant===17) {
+    // Shorter limbs and a larger head on the child beside the counter.
+    person(m,3);
+    for(let i=0;i<m.vertices.length;i+=8) {
+      const head=m.vertices[i+4]===6;
+      m.vertices[i]*=head?1.36:1.06;
+      m.vertices[i+2]*=head?1.36:1.04;
+      if(head) m.vertices[i+1]=82+(m.vertices[i+1]-82)*1.34;
+    }
+    return;
+  }
   const hero=role==='hero'||role==='courier',carrying=hero||role==='porter',riding=role==='rider',seated=riding||role==='seated';
   const lean=carrying ? .19:variant%2 ? .042:.08;
   const at=(u,v,w)=>[x+u+lean*Math.max(0,v-53),y+v,z+w];

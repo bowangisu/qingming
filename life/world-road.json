@@ -1,5 +1,5 @@
 {
- "about": "The opening of the scroll rebuilt in 3D (world.html?scene=road): bare trees on the quiet edge of the city, the string of donkeys loaded with charcoal on the path toward town, and the plank bridge on stilts. Same world as the Rainbow Bridge (see world-bridge.json), all of it land. Build with tools/make_world.py.",
+ "about": "The opening of the scroll rebuilt in 3D (world.html?scene=road): bare trees on the quiet edge of the city, the string of donkeys loaded with charcoal on the path toward town, and the plank bridge on stilts. Same world as the Rainbow Bridge (see world-bridge.json), with a stream beneath the plank bridge. Build with tools/make_world.py.",
  "page": {
   "zh": "驮炭驴队",
   "en": "Walk the road into town",
@@ -38,6 +38,10 @@
   "dist": 1150,
   "pitch": 24
  },
+ "stream": {
+  "about": "A narrow river passes under the timber span and winds along the field. The channel beyond the visible banks is reconstructed.",
+  "poly": [[33200,125],[34660,205],[35185,222],[35490,265],[35650,248],[35812,275],[35935,332],[36016,355],[36059,316],[36062,239],[36025,115],[35990,-33],[35970,-161],[35998,-366],[36026,-539],[36170,-756],[36279,-1070],[36510,-1360],[36990,-1670],[38100,-2010],[39700,-2180],[39690,-1415],[38200,-1390],[37260,-1260],[36973,-1060],[36875,-935],[36780,-705],[36676,-550],[36550,-442],[36460,-218],[36425,-24],[36369,140],[36347,271],[36302,348],[36238,408],[36106,467],[35923,497],[35730,485],[35560,474],[35376,436],[35201,467],[34935,455],[34497,541],[33200,576]]
+ },
  "decks": [
   {"about": "the plank bridge, a step up off the ground", "model": "plank-bridge"}
  ],
@@ -74,7 +78,7 @@
  },
  "pois": [
   {"id": "donkeys", "title": "Charcoal for the city", "zh": "驮炭", "at": {"tree": "donkey-3", "h": 170}, "body": "Two men drive a string of donkeys loaded with charcoal along the path toward town, the same way the whole scroll will travel. The charcoal is one reason Kong Xianyi argued in 1981 that the scroll shows autumn, not spring.", "link": ["index.html#road", "This scene on the scroll"]},
-  {"id": "plank", "title": "A plank bridge", "zh": "板桥", "at": {"model": "plank-bridge", "h": 120}, "body": "A plank bridge on stilts, low over the ground."},
+  {"id": "plank", "title": "A plank bridge", "zh": "板桥", "at": {"model": "plank-bridge", "h": 120}, "body": "Timber piles hold the plank deck above the current. Walk up the two steps at either end to cross."},
   {"id": "opening", "title": "Where the scroll opens", "zh": "开卷", "at": {"ground": [37250, 950], "h": 420}, "body": "The scroll opens on the quiet edge of the city: bare trees, mist over the fields. Read from right to left, everything from here on leads into town."}
  ]
 }

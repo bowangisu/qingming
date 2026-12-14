@@ -1,6 +1,24 @@
 // Spoken Mandarin and matching captions. Keys mirror each role's English
 // audio cues, including the optional errands and alternate story endings.
 export const mandarin={
+  "Mother at the counter":{
+    hello:"打进门起，我儿子就在数架子上的罐子。",first:"数到十七了。那只高高的青罐子，他总数两回。",second:"赵太丞家呀。抬头看，檐下那四个字就是了。",again:"他又从头数了，可别提醒他呀！"
+  },
+  "Aunt at the counter":{
+    hello:"我帮姐姐折纸包，她好照看孩子。",first:"折个小纸包。四个角往里一收，连一粒粉末都漏不出来。",second:"打城门外走来的。一路上每见一头骆驼，他都要停下来看。",again:"再折一下，我们就能回家了。"
+  },
+  "Basket maker":{
+    hello:"当心筐沿儿，柳条还湿着呢。",first:"干柳条一拐弯就断了。趁它还软，搭在膝上慢慢弯。",second:"赶驴送炭的人订的。两个筐得一般重，多一根柳条也不成。",again:"你瞧，这筐沿儿如今多结实。"
+  },
+  "Reed binder":{
+    hello:"这些芦苇是我在下游水缓的地方割的。",first:"看见桥桩上那几道水印了吗？上星期，水还涨到最上头那道呢。",second:"给妹妹编张凉席。她说我编的席子连四个角都不翘。",again:"还在看水里的波纹呀？"
+  },
+  "Wayside tea host":{
+    hello:"坐树荫底下吧。朝阳的位子留给轿夫晒衣裳。",first:"还没瞧见轿子，就见花儿在篱笆上头一颠一颠的。",second:"是姜。薄薄一片，整壶茶都香了。",again:"树荫底下还给你留着位子呢。"
+  },
+  "Garland maker":{
+    hello:"劳驾，帮我捏着这头，我把最后一枝插进去。",first:"柳条绕个圈儿就成，不用打结。小娃娃也戴得住。",second:"表妹把最好看的花都扎到轿顶上了。我留了些花苞，明儿再用。",again:"来得正好，试试这个新花环。"
+  },
   "Drover":{
     "hello": "慢点儿，有头驴一听见桥板咚咚响，就不肯走了。",
     "first": "我让最稳当的那头先过。它们宁肯跟着同伴，也不听我的。",

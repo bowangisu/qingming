@@ -171,7 +171,7 @@ def groom(m,hull,camel):
                      .039,0x795639,normal)
 
 
-def portrait(m):
+def portrait(m,market=False):
     # Independent depths for the mandible, cheek, temple and forehead.
     # Heights match the original rig's lip, brow and eyelid landmarks.
     rng=random.Random(419)
@@ -183,6 +183,8 @@ def portrait(m):
         (87.38,1.07,0,6.03,5.11),(88.34,1.05,0,5.98,5.16),
         (89.15,1.08,0,5.84,5.09),(90.37,1.07,0,6.06,5.04),
         (92.3,1,0,5.96,5.05),(94.3,.91,0,5.2,4.65),(96,1,0,4,3.35),(97,1,0,.6,.8)]
+    if market:
+        rings=[(y,x,z,r,w*(1-.11*exp(-((y-83)/2.34)**2))) for y,x,z,r,w in rings]
     latitudes=list(sample(rings,6))
 
     def model(y,z,x,w,r):
@@ -280,7 +282,7 @@ def portrait(m):
                 h=y+.079*k-.11*k*t*t
                 pts.append((front(h,u,.078),h,s*u))
             strand(m,pts,f(.034,.084),rgb(HAIR)*f(.75,1.48),(1,0,0))
-        for i in range(42):
+        for i in range(0 if market else 42):
             y=f(85.23,85.59)
             z=f(.043,1.42)
             pts=[]
@@ -313,6 +315,14 @@ def portrait(m):
             rows.append(row)
         m.grid(rows,False)
     m.finish=28
+    if market:
+        m.oval((-5.8,87.6,0),(3.5,3.64,4.28),HAIR,24,12)
+        m.pipe([(-6.5,87,-5.6,.25),(-6.5,88,5.6,.27)],0xe5b658,8,1)
+        for s in (-1,1):
+            m.pipe([(.64,86.2,5.47*s,.126),(.67,84.15,5.64*s,.123)],0xdaa957,6,1)
+            m.oval((.67,84.2,5.64*s),(.43,.63,.48),0xf9d9a1,10,6)
+        m.finish=3
+        return
     # A soft underlayer hides gaps between beard strands at grazing angles.
     m.loft([(79.96,7.19,0,.025,.12),(80.79,7.03,0,.21,.78),
             (81.69,6.97,0,.35,1.08),(82.46,6.79,0,.42,1.49),

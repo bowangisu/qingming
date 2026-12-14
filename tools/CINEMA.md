@@ -101,3 +101,23 @@ node tools/check_morning.mjs http://127.0.0.1:8176 --metal --districts
 The local comparison gallery at `renders/rainbow-game/` has two matched
 camera angles per new district and a third view comparing the revised
 starting composition with the previous one.
+
+### Charcoal Road, Willow Path and Dr. Zhao’s Well
+
+Run `blender -b -P tools/bake_outskirts.py` to rebuild the timber bridge,
+thatched cottage, woven fence, stone well, herb stand and tea vendor.
+The districts reuse the willow and market assets from the earlier builds.
+The stream in `life/world-road.json` supplies the river outline to
+`tools/make_world.py`. The walkable deck and steps remain in the scene
+data so the crossing works even when the detailed model fails to load.
+
+The family at the shop shares a detail in the original scroll. The family
+relationships, conversations and four new country residents are imagined.
+The six new speakers use browser speech synthesis with English and Mandarin
+captions. The voice test checks the requested language and text with a
+simulated speech queue. Voice availability and sound depend on the device.
+
+```sh
+node tools/check_residents.mjs http://127.0.0.1:8176
+node tools/check_morning.mjs http://127.0.0.1:8176 --metal --outskirts
+```

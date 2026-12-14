@@ -600,6 +600,7 @@ function woman(m,v) {
   m.moving(0);
 }
 
+export const carterGrip={x:34,y:57,z:16};
 export function person(m,variant,role='',x=0,y=0,z=0) {
   if(variant>=10 && variant<10+dresses.length) return woman(m,variant-10);
   if(variant===17) {
@@ -614,7 +615,8 @@ export function person(m,variant,role='',x=0,y=0,z=0) {
     return;
   }
   const hero=role==='hero'||role==='courier',carrying=hero||role==='porter',riding=role==='rider',seated=riding||role==='seated';
-  const lean=carrying ? .19:variant%2 ? .042:.08;
+  const pushing=role==='carter';
+  const lean=pushing ? .33:carrying ? .19:variant%2 ? .042:.08;
   const at=(u,v,w)=>[x+u+lean*Math.max(0,v-53),y+v,z+w];
   const skin=complexions[variant%7], robe=hero?0x345865:carrying?0x746951:cloth[variant%7];
   const detail=!m.distant && !m.medium;
@@ -630,6 +632,15 @@ export function person(m,variant,role='',x=0,y=0,z=0) {
   m.moving(0);
   for(const s of [-1,1]) {
     const shoulder=at(0,73.4,s*10.77);
+    if(pushing) {
+      // Grip the transverse bar with both palms. The spine and both
+      // sleeves stay in the cart frame while the pelvis follows the legs.
+      m.moving(7);
+      arm(m,shoulder,at(16,58,16*s),[x+carterGrip.x,y+carterGrip.y,z+s*carterGrip.z],
+        [0,0,1],robe,skin,detail,variant);
+      m.moving(0);
+      continue;
+    }
     const elbow=carrying?at(6+s*5,60,19.24*s):at(seated?8:2,56,14*s);
     const folded=variant===4||variant===6;
     const grip=carrying?at(-3+5.15*s,78.06,22.4*s):seated?at(21,52,9*s):folded?at(14,58+s*1.9,s*2):at(8,41,14*s);
@@ -666,6 +677,14 @@ function distantPerson(m,variant,role,at,skin,robe) {
     sweep(m,[[foot,2.7],[knee,4.15]],0xb9a482,5);
     sweep(m,[[knee,5.16],[at(1,47,6*s),6.41]],tint(robe,.72),5);
     sweep(m,[[at(x-4,y+2,z),2.6],[at(x+8,y+2,z),2.4]],ink,5);
+    if(role==='carter') {
+      m.moving(7);
+      const hand=[carterGrip.x,carterGrip.y,carterGrip.z*s];
+      sweep(m,[[at(0,74,11*s),5],[at(16,58,16*s),5.6],[mix(at(16,58,16*s),hand,.8),4],[hand,2.6]],robe,6);
+      m.oval(...hand,3,2.7,3,skin);
+      m.moving(0);
+      continue;
+    }
     m.moving(seated||folded?0:s*2);
     const hand=seated?at(21,52,9*s):folded?at(14,58+s*2,s*2):at(8,41,14*s);
     const elbow=at(seated?8:2,56,14*s);

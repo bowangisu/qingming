@@ -27,7 +27,9 @@ export function riverMarket(studies,world,bank) {
   function place(key,model,radius,mode=18,bob=0) {
     const mesh=studies.get(key);
     if(!mesh) return;
-    items.push({key,mesh,model,mode,radius,bob,center:[model[12],model[13]+radius*.37,model[14]]});
+    const item={key,mesh,model,mode,radius,bob,center:[model[12],model[13]+radius*.37,model[14]]};
+    addFootprint(item,world);
+    items.push(item);
   }
   const sh=world.bridge.sh;
   for(const [s,scale] of [[416,.85],[814,.78]]) {
@@ -216,6 +218,19 @@ const footprints={
   rampart:[111,210,365],teatable:[68,27,79],sacks:[72,38,110],hampers:[51,28,54],
   'shop-4':[191,92,238],riverside:[412,234,520]
 };
+function rectangle(m,w,front,back) {
+  return [[-w,front],[w,front],[w,back],[-w,back]].map(([u,v])=>
+    [m[12]+u*m[0]+v*m[8],m[14]+u*m[2]+v*m[10]]);
+}
+
+function addFootprint(item,world) {
+  const dims=footprints[item.key==='market-shop'?'shop-4':item.key];
+  if(!dims) return;
+  const [w,d,h]=dims,m=item.model;
+  item.block=rectangle(m,w,-d,d);
+  if(h>200) world.solids.push({pts:item.block,lo:m[13],hi:m[13]+h*m[5]});
+}
+
 export function districtMarket(id,studies,world,bank) {
   if(id==='bridge') return riverMarket(studies,world,bank);
   const layout=layouts[id];
@@ -232,16 +247,8 @@ export function districtMarket(id,studies,world,bank) {
     const offset=key==='lanterns'?-42:key==='pier'||key==='piles'?-47:radius*.37;
     const item={key,mesh,model,mode:key==='willow'?17:18,radius,bob:key==='barge'?x*.045:0,
       center:[x,y+offset,z]};
-    function rectangle(w,front,back) {
-      return [[-w,front],[w,front],[w,back],[-w,back]].map(([u,v])=>
-        [x+u*model[0]+v*model[8],z+u*model[2]+v*model[10]]);
-    }
-    if(footprints[key] && !(id==='willow' && key==='cottage' && x===30172)) {
-      const [w,d,h]=footprints[key];
-      item.block=rectangle(w,-d,d);
-      if(h>200) world.solids.push({pts:item.block,lo:y,hi:y+h*scale});
-    }
-    if(key==='pier') item.deck={poly:rectangle(91,-300,0),y};
+    if(!(id==='willow' && key==='cottage' && x===30172)) addFootprint(item,world);
+    if(key==='pier') item.deck={poly:rectangle(model,91,-300,0),y};
     if(key==='piles' || key==='wellhead' || (id==='willow' && x===30172)) item.landmark=true;
     if(key==='willow') world.street.trunks.push({root:[x,bank,z],r:19*scale});
     if(key==='parasol') item.shade=items.length%3===0?2:1;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { people } from '../src/conversations.js';
 import { buildStreet, companions, sculpture, women } from '../src/street.js';
-import { person } from '../src/figures.js';
+import { person, carterGrip } from '../src/figures.js';
+import { stridePose } from '../src/skeleton.js';
 
 // Both versions use the same feet, grips and attachment points. In
 // particular the pole must stay on the shoulders when the baskets swing.
@@ -73,6 +74,37 @@ for (const name of ['road','willow','grain','bridge','gate','tavern','end']) {
     const f=street.figures[i];
     if (!f) continue;
     const actor = street.actor(f.key,t.p,f.scale,f.angle);
+    if(t.id.includes('cart')) {
+      const loop=scene.walks?.loops.find(l=>l.who.some(w=>w.standee===t.id));
+      if(!loop) assert.equal(street.cartTeam(actor,0,false),null,'parked cart acquired a crew');
+      else {
+        // A moving cart must never lose its crew, even at the fade and
+        // reset points. Check in the rotated cart frame at several phases.
+        for(const fraction of [0,.04,.25,.58,.91,1]) {
+          const d=loop.dist*fraction, yaw=Math.atan2(loop.dir[1],loop.dir[0]);
+          const cart=street.actor(f.key,t.p,f.scale,yaw,0,d,Math.min(1,10*fraction,10*(1-fraction)));
+          const partner=street.cartTeam(cart,d,true);
+          assert.ok(partner,t.id+' has no one moving it');
+          assert.equal(partner.alpha,cart.alpha);
+          assert.equal(partner.angle,cart.angle);
+          assert.equal(partner.scale,cart.scale);
+          const offset=partner.mount?150:(t.id==='timber-cart'?-115:-87)-carterGrip.x;
+          for(const j of [0,2]) assert.ok(Math.abs(partner.pos[j]-cart.pos[j]-cart.matrix[j]*offset)<1e-6);
+          if(partner.mount) {assert.equal(partner.key,'ox');continue;}
+          assert.ok(partner.pedestrian && partner.push);
+          const bones=stridePose(partner.pose[0],partner.passing,false,[0,0],d,0,0,0,partner.push);
+          assert.ok(bones.every(Number.isFinite));
+          const m=bones.subarray(16,32);
+          for(const side of [-1,1]) {
+            const grip=[carterGrip.x,carterGrip.y,side*carterGrip.z];
+            for(let j=0;j<3;j++) {
+              const at=m[j]*grip[0]+m[4+j]*grip[1]+m[8+j]*grip[2]+m[12+j];
+              assert.ok(Math.abs(at-grip[j])<.001,'cart grip moved');
+            }
+          }
+        }
+      }
+    }
     if(actor.pedestrian || f.key==='seated') speakers.add(t.id);
     for(const dx of companions[t.id]||[]) speakers.add(t.id+dx);
     assert.ok(actor.matrix.every(Number.isFinite) && actor.pose.every(Number.isFinite));

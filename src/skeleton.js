@@ -62,12 +62,15 @@ export function stridePose(stride,passing,porter,swings,time,look=0,attention=0,
   }
   drop+=8*dip+3*bow;
   const lean=.074*run+.12*air+.19*dip+.56*bow;
-  const twist=motion ? .041*stride : -.068*stride;
+  const twist=motion ? .041*stride+(motion.yoke||0) : -.068*stride;
   // Shift toward the supporting leg. The opposite shoulder leads, with
   // a small rotation so the pole stays steady and both hands stay on it.
   const sway=motion ? -.86*passing : .93*passing;
   bone(out,0,-1,0,0,0,0,0,0,-drop,sway);
-  bone(out,1,0,0,51,0,-lean+.012*sin(time*1.92),twist+.27*attention);
+  // A carter braces against a rigid crossbar. Anchor the upper body to
+  // that bar while the hips descend and shift between planted feet.
+  if(motion?.pushing) bone(out,1,-1,0,0,0);
+  else bone(out,1,0,0,51,0,-lean+.012*sin(time*1.92),twist+.27*attention);
   bone(out,2,1,porter?7:3,82,0,look+.57*lean-.42*bow+.027*sin(time*1.31)+.019*passing,
     .73*attention-.8*twist+.103*sin(time*.79)*cos(time*.34)*(motion ? 1-.83*weight : 1));
   for(const {side,x,knee,l1,l2,lift,dx,up,pitch} of legs) {
@@ -97,7 +100,7 @@ export function stridePose(stride,passing,porter,swings,time,look=0,attention=0,
     bone(out,i+4,i+3,2,56,side*14,.16*lift+.07*stride*stride+1.02*reachOut);
     bone(out,i+5,1,1+side*12,74,side*52,swings[side>0?0:1]+lean);
   }
-  if(motion) {
+  if(motion && !motion.pushing) {
     // Keep the arms, yoke and suspension points together. A small tilt
     // balances the load as weight transfers from one leg to the other.
     const tilt=.014*passing;

@@ -1,5 +1,5 @@
 import { animal } from './animals.js';
-import { person } from './figures.js';
+import { person, carterGrip } from './figures.js';
 
 // Painted wood, woven straw and cloth. Figures use a 100-unit standing height,
 // with +X forward, +Y up. The last UV component identifies a moving part.
@@ -116,12 +116,31 @@ export function basket(m,x,y,z,r,h) {
   m.rod([x,y+h,z],[x,y+h+.6,z],r*.91,ink,r*.91,12);
 }
 
+// Positions are measured from the axle along the cart's local +X axis.
+// Parked carts have no team. Long logs need more room behind the tailboard.
+const handcarts={
+  logs:{bar:-115,worker:'timber-worker'},
+  'basket-handcart':{bar:-87,worker:'basket-worker'}
+};
+const carters={'timber-worker':1,'basket-worker':3};
+const barY=carterGrip.y;
+
 function wagon(m,load) {
   const {rod,box,moving} = m;
+  const team=handcarts[load];
   box(0,51,0,132,9,81,wood);
+  if(team) {
+    const x=team.bar;
+    rod([x,barY,-34],[x,barY,34],1.85,wood,1.85,10);
+    for(const side of [-1,1]) {
+      rod([-24,48,side*33],[x,barY,side*28],3.2,wood,2.4);
+      rod([x,barY,side*25],[x,barY,side*31],2.9,rope);
+      for(const z of [12,20]) rod([x,barY,side*(z-1)],[x,barY,side*(z+1)],2.1,ink);
+    }
+  }
   rod([0,41,-56],[0,41,56],6,ink);
   for (const s of [-1,1]) {
-    box(69,49,32*s,171,5,5,wood);
+    if(!team) box(69,49,32*s,171,5,5,wood);
     box(0,66,38*s,132,21,4,rope);
     for (let i=-60;i<=60;i+=30) box(i,67,40*s,4,27,5,wood);
     moving(4);
@@ -140,7 +159,7 @@ function wagon(m,load) {
       rod([-93-j,y,z],[88,y,z],7,wood,7,8);
       rod([-94-j,y,z],[-93-j,y,z],6,straw);
     }
-  } else if(load==='baskets') {
+  } else if(load==='baskets'||load==='basket-handcart') {
     for (const i of [-1,0,1]) for (const j of [-1,1]) basket(m,39*i,56,18*j,17,37);
   } else {
     box(0,94,0,119,49,70,straw);
@@ -316,7 +335,9 @@ function model(key,distant=false) {
     case 'courier': case 'hero': case 'porter': person(m,0,key); break;
     case 'seated': person(m,4,'seated'); break;
     case 'sedan': case 'festival': chair(m,key==='festival'); break;
-    case 'cart': case 'logs': case 'baskets': case 'ox-wagon':
+    case 'timber-worker': case 'basket-worker':
+      person(m,carters[key],'carter'); break;
+    case 'cart': case 'logs': case 'basket-handcart': case 'baskets': case 'ox-wagon':
       wagon(m,key);
       if (key==='ox-wagon') {
         for (const side of [-1,1]) {
@@ -353,7 +374,8 @@ function subject(id,scene,variant) {
   if (id==='wine-gateway') return 'gateway';
   if (id.startsWith('sedan')) return scene==='willow'?'festival':'sedan';
   if (id==='timber-cart') return 'logs';
-  if (id==='basket-cart'||id==='far-bank-cart'||id==='ox-cart') return 'baskets';
+  if (id==='basket-cart') return 'basket-handcart';
+  if (id==='far-bank-cart'||id==='ox-cart') return 'baskets';
   if (id==='cart' && scene==='gate') return 'ox-wagon';
   if (id.includes('cart')) return 'cart';
   if (id==='ox') return 'ox';
@@ -383,7 +405,7 @@ function silhouette(key) {
   else if (['sedan','festival'].includes(key)) {
     m.box(0,94,0,68,95,53,ink);
     for(const s of [-1,1]) body(82*s,12);
-  } else if (['cart','logs','baskets','ox-wagon'].includes(key)) {
+  } else if (['cart','logs','basket-handcart','baskets','ox-wagon'].includes(key)) {
     m.box(0,75,0,135,74,82,ink);
     for(const s of [-1,1]) m.box(0,37,46*s,68,74,8,ink);
   } else if (key==='gateway'||key==='fence') return model(key);
@@ -453,6 +475,8 @@ export function buildStreet(S,scene,G,random) {
     if(scene==='willow' && id==='horse') t.p=[29882,S.bank,1635];
     if(scene==='willow' && id==='pole-porter') t.p=[30230,S.bank,1525];
     if(id==='ox') t.p=[3525,S.bank,-507];
+    // Keep the outer wheel and shafts clear of the tethered wine-shop horse.
+    if(id==='timber-cart') t.p=[18158,S.bank,-683];
     if(id==='ox-cart') t.p=[3350,S.bank,-507];
     const angle=id.startsWith('listener') ? Math.atan2(383-t.p[2],3345-t.p[0]) :
       id==='storyteller'?-.65:id.includes('cart')||id==='ox'||key==='fence'||key==='gateway'?0:2.4+i*2.39;
@@ -469,10 +493,11 @@ export function buildStreet(S,scene,G,random) {
       // Retain cuffs, folded sleeves and shoes when facial details and
       // individual stitches are already smaller than a screen pixel.
       let medium=mesh;
-      if (typeof key==='number' || mount) {
+      if (typeof key==='number' || mount || carters[key]) {
         const mid=sculpture();
         mid.medium=true;
         if(mount) animal(mid,key==='rider'?'horse':key,key==='rider');
+        else if(carters[key]) person(mid,carters[key],'carter');
         else person(mid,key);
         medium=upload(mid);
       }
@@ -481,16 +506,33 @@ export function buildStreet(S,scene,G,random) {
     }
     const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
     const matrix=[c,0,s,0, lean*c,scale,lean*s,0, -s,0,c,0, ...pos,1];
-    const width=({grain:560,barge:560,logs:188,baskets:155,cart:155,'ox-wagon':155,sedan:174,festival:174,
+    const width=({grain:560,barge:560,logs:188,'basket-handcart':155,baskets:155,cart:155,'ox-wagon':155,sedan:174,festival:174,
       camel:154,horse:148,donkey:144,ox:132,rider:148,porter:86,hero:86,courier:86,fence:0,gateway:0})[key]??39;
     const radius = Math.max(width*.9,key==='gateway'||key==='fence'?320:145)*scale;
     const carrying=key==='hero'||key==='courier'||key==='porter';
-    const pedestrian=typeof key==='number'||carrying||key==='labourer';
+    const pedestrian=typeof key==='number'||carrying||key==='labourer'||!!carters[key];
     const modelData=cache.get(key);
     const pose=[gait,walked/scale/41,...swings];
     return {...modelData,key,pedestrian,carrying,scale,center:[pos[0],pos[1]+60*scale,pos[2]],radius,matrix,pose,pos,alpha,sw:width*scale,angle};
   }
+  // Build the worker or ox from the very same transform and odometer as
+  // the wagon, including fades at the loop seam and reduced-motion views.
+  function cartTeam(cart,walked,moving) {
+    const team=handcarts[cart.key];
+    if(!team && cart.key!=='ox-wagon') return null;
+    const offset=team ? team.bar-carterGrip.x : 150;
+    const {matrix:m,scale,angle,alpha}=cart;
+    const pos=[m[12]+offset*m[0],m[13],m[14]+offset*m[2]];
+    const step=24,phase=Math.PI*walked/(scale*step);
+    const partner=actor(team?.worker??'ox',pos,scale,angle,moving?Math.sin(phase):0,walked,alpha);
+    partner.cart=cart;
+    if(team) {
+      partner.passing=moving?Math.cos(phase):0;
+      partner.push={step,pushing:true};
+    }
+    return partner;
+  }
   const neighbors=(residents[scene]||[]).map(([id,x,z,angle])=>
     ({id,pos:[x,S.bank,z],angle,key:women[scene][id]}));
-  return {trees,trunks,figures,actor,displays,neighbors};
+  return {trees,trunks,figures,actor,cartTeam,displays,neighbors};
 }

@@ -4,7 +4,7 @@ const gather=.09, flight=.64, settle=.24, greeting=1.15;
 const smooth=t=>t*t*(3-2*t);
 
 export function newMotion() {
-  return {action:'', elapsed:0, air:0, dip:0, bow:0, nod:0, run:0, gait:0, step:32, height:0};
+  return {action:'', yoke:0, elapsed:0, air:0, dip:0, bow:0, nod:0, run:0, gait:0, step:32, height:0};
 }
 
 export function begin(m,action) {

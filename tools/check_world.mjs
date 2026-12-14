@@ -126,6 +126,21 @@ try {
           const [x,y,z] = w.bridgeAt((i+.5)*L/40,120);
           check(Math.abs(w.ground(x,z)-y)<.001, 'deck height');
         }
+        if(!painted) {
+          // Same tap and start pose as the scroll-to-3D shot. Include
+          // simulation-only steps so recording and play see the same crowd.
+          w.set({s:L*.22,off:120,dir:1,target:[18720,1540]});
+          let seen=false;
+          for(let i=0;i<170;i++) {
+            w.tick(1/30,32+i/30,[],i===169);
+            const {x,z}=w.walker();
+            for(const b of w.bodies()) {
+              if(b.id==='deck-1') seen=true;
+              check(Math.hypot(x-b.x,z-b.z)>=b.radius-.05,'overlap with '+b.id);
+            }
+          }
+          check(seen && w.state.s>640,'could not pass spectators on the deck');
+        }
         w.drama(true, 0);
         for (const t of [1,8,12,14,17,19,26,31]) w.tick(.016,t);
         check(gl.getError() === gl.NO_ERROR, 'near miss');

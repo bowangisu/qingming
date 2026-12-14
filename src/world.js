@@ -12,6 +12,7 @@ import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls,
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
 import { buildStreet, companions, women } from './street.js';
+import { footprint, nearbyBodies, walk, shoulderTurn } from './collision.js';
 import { renderQuality } from './quality.js';
 import { districtMarket, drawMarket, wharfRoute } from './morning.js';
 import { daylight, sunSlope, morningSlope, drawSky, buildHorizon } from './daylight.js';
@@ -1232,15 +1233,29 @@ function stepCrowd(dt) {
     // baskets. Keep that side until both people have cleared each other.
     if (world.street && world.bridge) {
       let shift=0;
-      if(deck && Math.abs(ahead)<125) {
-        const lane=p.w*L.W, room=S.walker.height*.74;
+      if(deck && Math.abs(ahead)<168) {
+        const lane=p.w*L.W, room=S.walker.height*1.02;
         const left=deck.off-room, right=deck.off+room;
         p.side ??= left<RAIL+6 || (right<L.W-RAIL-6 && lane>deck.off) ? 1 : -1;
-        shift=p.side*Math.max(0,room-p.side*(lane-deck.off))*(1-smooth(42,125,Math.abs(ahead)));
+        const pass=clamp(deck.off+p.side*room,RAIL+6,L.W-RAIL-6);
+        shift=p.side*Math.max(0,p.side*(pass-lane))*(1-smooth(62,168,Math.abs(ahead)));
       } else p.side=null;
       p.shift=lerp(p.shift||0,shift,1-Math.exp(-dt*7));
     }
-    const v = near && !deck ? p.v * .15 : p.v;
+    if(world.street && !world.bridge) {
+      const lane=(p.w-.5)*L.W;
+      let shift=0;
+      if(Math.abs(ahead)<155 && Math.abs(P0.y-q[1])<30) {
+        const offset=lane+(dx*b[1]-dz*b[0]);
+        p.side??=lane<offset ? -1 : 1;
+        const target=offset+p.side*S.walker.height*.92;
+        const next=clamp(target,-L.W*.5,L.W*.5);
+        const [x,,z]=L.at(p.s,.5+next/L.W);
+        if(ground(x,z)!==null) shift=(next-lane)*(1-smooth(45,155,Math.abs(ahead)));
+      } else p.side=null;
+      p.shift=lerp(p.shift||0,shift,1-Math.exp(-dt*6));
+    }
+    const v = near && !deck && Math.abs((p.shift||0)-dx*b[1]+dz*b[0])<40 ? 0 : p.v;
     p.s += v * dt; p.phase += Math.abs(v) * dt / 22;
     if (p.s > hi) p.s = lo; if (p.s < lo) p.s = hi;
   }
@@ -1287,9 +1302,20 @@ function haulNow(t, e) {
 // across it as each is painted above the rail, or on a bank at their painted feet. Each idles a little.
 function peopleQuads(view, t, e) {
   const sh = world.bridge?.sh, A = S.sprites, out = [], right = view.bb, hl = haulNow(t, e);
+  const deck=world.street && porterOnBridge();
   for (const [i, p] of (S.people || []).entries()) {
     const [x0, y0, x1, y1] = A.rects[p.sprite], w = x1 - x0, h = y1 - y0;
     let pos = p.on === 'deck' ? sh.at(p.s, sh.W * p.w, sh.deck(p.s)) : p.p;
+    // Leave the handrail observers in place. Spectators further out on
+    // the deck take a short step back as the porter's yoke approaches.
+    if(deck && p.on==='deck' && !REDUCED) {
+      const lane=sh.W*p.w,side=Math.sign(lane-sh.W/2);
+      const room=side<0 ? lane-RAIL : sh.W-RAIL-lane;
+      const reach=S.walker.height, ds=Math.abs(deck.s-p.s);
+      const shift=Math.max(0,Math.min(room,reach*.27,reach-Math.abs(deck.off-lane)));
+      const step=shift*(1-smooth(36,155,ds))*e;
+      if(step>0) pos=sh.at(p.s,lane+side*step,sh.deck(p.s));
+    }
     const ph = i * 1.7;
     let bob = REDUCED ? 0 : Math.max(0, Math.sin(t * (.7 + (i % 5) * .13) + ph)) * 1.2;
     let lean = REDUCED ? 0 : Math.sin(t * (.45 + (i % 3) * .1) + ph) * 1.6, flip = 1, alpha = 1;
@@ -1342,7 +1368,9 @@ function treeQuads(view, t, e) {
     const sway = REDUCED ? 0 : T.sway * (Math.sin(t * .9 + i * 2) + .4 * Math.sin(t * 2.3 + i));
     let bob = REDUCED ? 0 : (T.bob || 0) * Math.max(0, Math.sin(t * (.8 + (i % 4) * .15) + i * 1.3));
     let pos = T.p, flip = 1, alpha = 1, walked = 0, turnAngle=0;
-    const right = T.fixed ? [1, 0, 0] : view.bb, loop = walking.trees.get(i);
+    // The comparison cut-outs do not include the separate 3D cart crews.
+    const right = T.fixed ? [1, 0, 0] : view.bb;
+    const loop = !world.street && T.wheel ? null : walking.trees.get(i);
     if (loop) {
       const clock=chat?.time(T.id,t) ?? t;
       const carry=MORNING && SCENE==='grain' && T.id.startsWith('porter-') && !REDUCED;
@@ -1368,12 +1396,11 @@ function treeQuads(view, t, e) {
       actor.source=T.id;
       if(actor.pedestrian || key==='seated') actor.npc=T.id;
       out.push(actor);
-      if (SCENE==='gate' && T.id==='cart') {
-        // Shafts, harness and draught animal follow one path at the same speed.
-        const ox=[pos[0]+150*scale*Math.cos(yaw),pos[1],pos[2]+150*scale*Math.sin(yaw)];
-        const draught=world.street.actor('ox',ox,scale,yaw,gait,walked,alpha);
-        poseAnimal(draught,walked/scale,loop && !REDUCED,.41);
-        out.push(draught);
+      const partner=world.street.cartTeam(actor,walked,loop && !REDUCED);
+      if(partner) {
+        if(partner.mount) poseAnimal(partner,walked/scale,loop && !REDUCED,.41);
+        if(portraitItem?.key===T.id) actor.alpha=partner.alpha=1;
+        out.push(partner);
       }
       if (companions[T.id]) {
         for (const dx of companions[T.id]) out.push({...world.street.actor(women[SCENE]?.[T.id+dx]??(i+Math.abs(dx))%7,
@@ -1460,16 +1487,34 @@ function onBridge(x, z) {
   const sh = world.bridge.sh, [[ax, az]] = S.bridge.feet, dx = x - ax, dz = z - az;
   return { s: dx * sh.b[0] + dz * sh.b[1], off: -(dx * sh.n[0] + dz * sh.n[1]) };
 }
-let blockers = [], decks = [];
+let blockers = [], walls = [], decks = [], bodies = [];
 function setupGround() {
   // what stands in his way: buildings and tables, and whatever else the scene rules out
   // (a wall, a well); and the plank bridges that carry him over the water
   blockers = [];
+  bodies = [];
+  function post(x,z,r=4) {
+    blockers.push([[x-r,z-r],[x+r,z-r],[x+r,z+r],[x-r,z+r]]);
+  }
   for (const Md of S.models || []) {
     if(Md.open && world.studies?.has(Md.id)) blockers.push(...shopWalls(Md));
+    else if(Md.foot?.kind==='box' && Md.foot.y===S.bank && (Md.open || Md.kind==='awning')
+            && !['plank-bridge','street-mat'].includes(Md.id)) {
+      for(const [x,z] of Md.foot.pts) post(x,z);
+    } else if(Md.kind==='umbrella' && Md.foot?.kind==='disc') post(...Md.foot.c);
     const f = Md.foot; if (!f || f.kind !== 'box' || Md.open || !['house', 'traced', 'table', 'block'].includes(Md.kind)) continue;   // open sheds: walk in
     if (Math.abs(f.y - S.bank) > 5) continue;                       // up on something else: a gate tower on its platform
     blockers.push(wallPlan(Md));
+  }
+  for (const [i,figure] of (world.street?.figures||[]).entries()) {
+    if(figure?.key!=='fence' && figure?.key!=='gateway') continue;
+    const [x,,z]=S.trees[i].p;
+    const {angle,scale,key}=figure,c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
+    if(key==='gateway') {
+      for(const side of [-98,98]) post(x+c*side,z+s*side,6*scale);
+    } else {
+      blockers.push([[-275,-4],[275,-4],[275,4],[-275,4]].map(([u,v])=>[x+c*u-s*v,z+s*u+c*v]));
+    }
   }
   for (const {root,r} of world.street?.trunks || []) {
     blockers.push(Array.from({length:12}, (_,i)=>[root[0]+r*Math.cos(i*Math.PI/6),root[2]+r*Math.sin(i*Math.PI/6)]));
@@ -1478,8 +1523,10 @@ function setupGround() {
   decks = [];
   for(const item of world.market||[]) {
     if(item.block) blockers.push(item.block);
+    if(item.key==='parasol' && !world.bridge) post(item.model[12],item.model[14]);
     if(item.deck) decks.push(item.deck);
   }
+  walls=blockers.map(poly=>footprint(poly,S.walker.height*.17));
   for (const D of S.decks || []) {
     const y = D.y ?? S.bank;
     decks.push({y, poly: D.points ?? D.poly.map(([u,v]) => groundAt(u,v,y))});
@@ -1496,16 +1543,18 @@ function ground(x, z) {
   if (stair !== undefined) return stair;
   if (world.bridge) {
     const sh = world.bridge.sh, { s, off } = onBridge(x, z);
-    if (s >= 0 && s <= sh.L && off > -4 && off < sh.W + 4) return off >= RAIL && off <= sh.W - RAIL ? sh.deck(s) : null;
+    if (s >= 0 && s <= sh.L && off > -4 && off < sh.W + 4) {
+      const edge=RAIL+(MORNING?8:0); // Leave space for the stall posts inside the rail.
+      return off>=edge && off<=sh.W-edge ? sh.deck(s) : null;
+    }
   }
   const deck = decks.find(d => inPoly(x, z, d.poly));    // a plank bridge: over the water, or up off the ground
   if (S.river && inPoly(x, z, S.river) && !deck) return null;
   if (Math.hypot(x - CENTRE[0], z - CENTRE[1]) > REACH) return null;
   const { a, s: sm, c } = S.map, R = S.region, u = x + a * z, v = c - sm * z - S.bank;
   if (u < R[0] + 80 || u > R[2] - 80 || v < 60 || v > R[3] - 30) return null;
-  if (deck) return deck.y;
-  for (const poly of blockers) if (inPoly(x, z, poly)) return null;
-  return S.bank;
+  for (const blocked of walls) if (blocked(x,z)) return null;
+  return deck ? deck.y : S.bank;
 }
 function porterAt() { return [P0.x, P0.y, P0.z]; }
 function placePorter(x, z) { const y = ground(x, z); if (y === null) return false; P0.x = x; P0.z = z; P0.y = y; return true; }
@@ -1525,6 +1574,25 @@ function walkIntent(view) {
   if (P0.target) {                   // walking to where the ground was tapped
     dx = P0.target[0] - P0.x; dz = P0.target[1] - P0.z; l = Math.hypot(dx, dz);
     if (l < 10) { P0.target = null; return [0, 0]; }
+    // Look ahead along the span. Share the clearance with the onlookers
+    // instead of steering the leading basket straight through a shoulder.
+    const deck=porterOnBridge();
+    if(deck && world.street && l>50) {
+      const sh=world.bridge.sh,goal=onBridge(...P0.target),ds=goal.s-deck.s;
+      if(Math.abs(ds)>.8*l) {
+        const look=Math.min(65,Math.abs(ds))*Math.sign(ds);
+        let off=lerp(deck.off,goal.off,look/ds);
+        for(const p of S.people) {
+          if(p.on!=='deck') continue;
+          const lane=p.w*sh.W,side=Math.sign(sh.W/2-lane);
+          const need=S.walker.height*(REDUCED?1:.74)-side*(off-lane);
+          const gap=Math.abs(p.s-deck.s-look*.65);
+          if(need>0) off+=side*need*(1-smooth(38,124,gap))*smooth(50,110,l);
+        }
+        const aim=sh.at(deck.s+look,clamp(off,RAIL,sh.W-RAIL),0);
+        dx=aim[0]-P0.x; dz=aim[2]-P0.z; l=Math.hypot(dx,dz);
+      }
+    }
     const k = Math.min(1, l / 40) / l; return [dx * k, dz * k];
   }
   return [0, 0];
@@ -1538,19 +1606,19 @@ function stepPorter(dt, want) {
   P0.vx += ax; P0.vz += az;
   const dx = P0.vx * dt, dz = P0.vz * dt, x0 = P0.x, z0 = P0.z;
   // move, or slide along whatever is in the way
-  if (dx || dz) {
-    if (!placePorter(P0.x + dx, P0.z + dz)) {
-      const l = Math.hypot(dx, dz), tx = P0.hz, tz = -P0.hx;            // try along each axis, then along the heading's side
-      if (!placePorter(P0.x + dx, P0.z) && !placePorter(P0.x, P0.z + dz)) {
-        const d = dx * tx + dz * tz;
-        if (!placePorter(P0.x + tx * d, P0.z + tz * d)) { P0.vx *= .3; P0.vz *= .3; }
-      }
-      if (Math.hypot(P0.x - x0, P0.z - z0) < l * .2) P0.stuck += dt; else P0.stuck = 0;
-      if (P0.stuck > .35) { P0.target = null; P0.stuck = 0; }
-    } else P0.stuck = 0;
-  }
+  if (dt>0) walk(P0,dx,dz,bodies,ground);
   const moved = Math.hypot(P0.x - x0, P0.z - z0);
+  if(dt>0) {
+    // Contact can separate a moving bystander from an idle porter. Do
+    // not turn that correction into momentum on the following frame.
+    const gain=moved ? Math.min(1,Math.hypot(dx,dz)/moved)/dt : 0;
+    P0.vx=(P0.x-x0)*gain; P0.vz=(P0.z-z0)*gain;
+    P0.stuck=P0.target && moved<dt*3 ? P0.stuck+dt : 0;
+    if(P0.stuck>.45) { P0.target=null; P0.stuck=0; }
+  }
   if (moved > 4*dt) turn(P0,P0.x-x0,P0.z-z0,dt);
+  if(world.street && !REDUCED && dt>0)
+    motion.yoke=shoulderTurn(P0,S.walker.height,ground,bodies,motion.yoke,dt);
   const previous=Math.floor(P0.phase+.5);
   const landed=advance(motion,dt,moved/(SPEED*Math.max(dt,1e-5)),S.walker.height);
   P0.phase += moved / stepDistance(motion,S.walker.height);
@@ -1873,7 +1941,7 @@ function drawStanding(F, view, mirrored = false) {
       if (!visible(a) || a.alpha<=0) continue;
       if(portraitItem && portraitItem.group!=='Architecture' &&
         !(portraitItem.group==='Boats' && (a.key==='grain' || a.key==='barge' || a.source==='boatman')) &&
-        (a.source||a.npc)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
+        (a.source||a.npc||a.cart?.source)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
       G.setRig(a);
       gl.uniform4fv(G.U.uPose,a.pose);
       if(a.step) gl.uniform2fv(G.U['uHoof[0]'],a.step);
@@ -2442,6 +2510,13 @@ function render(dt, t, draw=true, storyTime=t) {
   cam.tx += (tgt[0] - cam.tx) * k; cam.ty += (tgt[1] - cam.ty) * k; cam.tz += (tgt[2] - cam.tz) * k; cam.snap = false;
   if (world.solids.length) tunnel(dt);
   const view = viewAt(cam.p, aspect, [cam.tx, cam.ty, cam.tz], cam.p > .5 && !cam.focus ? clearance([cam.tx, cam.ty, cam.tz], dt) : cam.dist);
+  // Sample animation once, before movement, even on simulation-only ticks.
+  // Speech, rendering and collision must agree about each person's feet.
+  if (crowd.length) stepCrowd(dt);
+  const e = ease(cam.p);
+  const people = peopleQuads(view, t, e);
+  const standing = [...crowdQuads(view), ...people, ...treeQuads(view, t, e)];
+  bodies=world.street && cam.p>.6 ? nearbyBodies(standing,P0,S.walker.height) : [];
   if (!portraitItem && !compare?.picking && !inspection && !chat?.open && !q_drama?.cine && !$('#journal').open) {
     const manual=input.keys.size>0 || Math.hypot(...input.stick)>.05;
     const guide=cam.p>.9 && cam.pTarget && trip?.steer(dt,manual);
@@ -2449,11 +2524,9 @@ function render(dt, t, draw=true, storyTime=t) {
   }
   lastView = view;
   sound.frame(view);
-  if (crowd.length) stepCrowd(dt);
   if (!draw) return;
 
   const { gl, U } = G;
-  const e = ease(cam.p);
   gl.uniform1f(U.uLift, e);
   const day = DAYLIGHT ? smooth(.22,1,e) : 0;
   gl.uniform1f(U.uDay, day);
@@ -2481,8 +2554,6 @@ function render(dt, t, draw=true, storyTime=t) {
     }
     boats.push({ Bo, model });
   }
-  const people = peopleQuads(view, t, e);
-  const standing = [...crowdQuads(view), ...people, ...treeQuads(view, t, e)];
   if (walking.haul && e > .02) {                   // the towline: from high over the boat's bow to each tracker in turn
     const H = walking.haul, Bo = H.boat, b = boats.find(x => x.Bo === Bo);
     const bow = xf(b.model, Bo.P(0, Bo.beam(0) / 2, Bo.st[0].h + 150));
@@ -2524,6 +2595,9 @@ function render(dt, t, draw=true, storyTime=t) {
   }
   chat?.update(standing,view,cam.p>.9 && cam.pTarget===1 && !inspection && !q_drama &&
     $('#note').hidden && $('#about').hidden,dt);
+  // Dialogue and close cameras can fade a bystander. Keep both halves
+  // of a moving team visible or hidden together.
+  for(const a of standing) if(a.cart) a.alpha=a.cart.alpha=Math.min(a.alpha,a.cart.alpha);
   if(!portraitItem) subjects=standing;
   const F = { pq, boats, sprites, ropes, time:t };
   if (world.street && cam.p > .02) {
@@ -2536,7 +2610,7 @@ function render(dt, t, draw=true, storyTime=t) {
       react(a,P0,bow,alarm,t,index*1.73,motion.nod);
       if(a.speaking) a.brow=.52+.32*Math.sin(clock*4.3);
       a.bones=stridePose(clamp(a.pose[0],-1,1),clamp(a.passing||0,-1,1),
-        a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor ? motion : null);
+        a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor ? motion : a.push);
       const cycle=clock%4.31;
       a.blink=smooth(1.64,1.73,cycle)*(1-smooth(1.75,1.88,cycle));
     }
@@ -2901,6 +2975,7 @@ async function start() {
       if ('yaw' in o) cam.yaw = HOME.yaw + rad(o.yaw); if ('pitch' in o) cam.pitch = rad(o.pitch); if ('dist' in o) cam.dist = o.dist;
       if ('phase' in o) P0.phase = o.phase; if ('focus' in o) cam.focus = o.focus; cam.snap = true; cam.eff = undefined;
     },
+    bodies: () => bodies, walker: () => ({...P0}),
     sound, ground: (x, z) => ground(x, z), pick: (cx, cy) => lastView && pickGround(lastView, cx, cy),
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
@@ -3115,6 +3190,13 @@ function photograph(item,target,zoom) {
     focus=[6937,455,0]; size=1420; yaw=.8; pitch=.29;
   } else if(item.key==='gate-tower') {
     size*=1.12; pitch=.24;
+  } else if(actor && subjects.some(a=>a.cart===actor)) {
+    // See both the axle and the worker or ox in the comparison.
+    yaw=Math.PI-actor.angle+.22; pitch=.25;
+    const offset=actor.key==='ox-wagon'?75:-34;
+    focus=[actor.pos[0]+offset*actor.matrix[0],actor.pos[1]+62*actor.scale,
+      actor.pos[2]+offset*actor.matrix[2]];
+    size=(actor.key==='ox-wagon'?337:260)*actor.scale;
   } else if(actor?.mount) { yaw=actor.angle+.30; pitch=.14; }
   else if(close && actor) { yaw=actor.angle+Math.PI/2+.24; pitch=.14; }
   else if(item.key==='boat') yaw=.15;

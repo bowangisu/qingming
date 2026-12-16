@@ -13,6 +13,8 @@ from kokoro_onnx import Kokoro
 
 # Keep the original speakers' recorded pacing. New roles use normal speed.
 SPEED = {
+    'Tavern Street tea host': .98, 'Basket maker': .97, 'Reed binder': 1.01,
+    'Garland maker': 1.02, 'Mother at the counter': .93, 'Aunt at the counter': 1.02,
     'Boatman': 1.01, 'Tea seller': .98, 'Carpenter': .97,
     'Grain porter': 1.03, 'Tally keeper': 1.02, 'Drover': .96,
     'Wayfarer': .98, 'Caravan hand': .99, 'Gate porter': .95,
@@ -33,6 +35,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # Tone overrides for polyphonic characters in the script. Match phrases
 # before segmentation so a word boundary cannot change the intended reading.
 READINGS = {
+    r'(?<=茶)筅|(?<=运)筅': 'xian3',
+    r'(?<=一)撮(?=茶)': 'cuo1',
+    r'(?<=细细)碾|(?<=茶)碾': 'nian3',
+    r'(?<=打)结': 'jie2',
+    r'(?<=那)只(?=高高的青罐子)': 'zhi1',
+    r'干(?=柳条)': 'gan1',
+    r'调(?=成细膏)': 'tiao2',
+    r'还(?=给你留着座)': 'hai2',
+    r'扎(?=到轿顶)': 'za1',
+    r'一(?=盏|撮茶|开门|枝插|头骆驼|拐弯|根柳条|收,)': 'yi4',
+    r'一(?=粒粉末|路上每见|下, 我们就能回家)': 'yi2',
     r'长(?=签|棚|木|溜|梁|包|的竹)': 'chang2',
     r'数(?!目|, 今)': 'shu3',
     r'(?<=[一几])担': 'dan4',
@@ -50,6 +63,7 @@ READINGS = {
     r'(?<=[闭空])着': 'zhe5',
     r'(?<=得)着': 'zhao2',
     r'得': 'de5',
+    r'(?<=筐)得(?=一般重)': 'dei3',
     r'(?<=[我还又就都也全可人信们船事起篙中])得': 'dei3',
     r'^得|(?<=, )得|(?<=怕是)得|(?<=东西)得': 'dei3',
 }

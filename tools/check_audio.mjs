@@ -71,27 +71,37 @@ try {
   const summary=await page.evaluate(async()=>{
     const {scripts,cast}=await import('./src/conversations.js');
     const {mandarin}=await import('./src/mandarin.js');
+    const {steps}=await import('./src/diancha.js');
+    const {teaHost}=await import('./src/tea.js');
+    const slots=new Map(steps.slice(0,-1).map(([t,,,key],i)=>[key,steps[i+1][0]-t]));
+    slots.set('practice',slots.get('whisk'));
+    slots.set('winning',slots.get('serve'));
+    slots.set('broken',slots.get('serve'));
     const ctx=new OfflineAudioContext(1,1,24000);
     const clips=[];
     let seconds=0;
     for(const [role,lines] of Object.entries(scripts)) {
       for(const key in lines) {
         if(!mandarin[role]?.[key]?.match(/\p{Script=Han}/u)) throw Error(role+' '+key+' untranslated');
-        if(cast[role]==='local') continue;
+        if(!cast[role] || cast[role]==='local') throw Error(role+' missing Kokoro voice');
         const file=role.toLowerCase().replaceAll(' ','-')+'-'+key+'.mp3';
-        for(const folder of ['','zh/']) clips.push('assets/voices/'+folder+file);
+        for(const folder of ['','zh/']) clips.push({path:'assets/voices/'+folder+file,role,key});
       }
     }
     const count=clips.length;
     async function decode() {
       while(clips.length) {
-        const path=clips.pop();
+        const {path,role,key}=clips.pop();
         const response=await fetch(path);
         if(!response.ok) throw Error(path);
         const clip=await ctx.decodeAudioData(await response.arrayBuffer());
         const samples=clip.getChannelData(0);
         const rms=Math.sqrt(samples.reduce((p,x)=>p+x*x,0)/samples.length);
-        if(clip.duration<1 || !(rms>.015 && rms<.35)) throw Error(path);
+        const minimum=role===teaHost && key==='enjoy' ? .8 : 1;
+        if(clip.duration<minimum || !(rms>.015 && rms<.35)) throw Error(path);
+        // Playback starts 75 ms after decoding. Leave space for the next cue.
+        if(role===teaHost && slots.has(key) && clip.duration+.075>slots.get(key))
+          throw Error('Tea narration overlaps the next step in '+path);
         seconds+=clip.duration;
       }
     }
@@ -100,7 +110,7 @@ try {
   });
   console.log(summary);
   assert.equal(summary.roles,168);
-  assert.equal(summary.count,679*2);
+  assert.equal(summary.count,714*2);
   await page.evaluate(async()=>{
     document.body.classList.add('ready');
     document.getElementById('about').hidden=false;

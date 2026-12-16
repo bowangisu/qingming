@@ -22,10 +22,10 @@ try {
   const outskirts=process.argv.includes('--outskirts');
   const districts=outskirts || process.argv.includes('--districts');
   const cases=outskirts ? [['road','auto',5,30],['willow','auto',6,38],['end','auto',10,34]]
-    : districts ? [['gate','auto',13,49],['tavern','auto',11,42],['grain','auto',11,41]]
+    : districts ? [['gate','auto',13,49],['tavern','auto',12,42],['grain','auto',11,41]]
     : [['bridge','original',7,0],['bridge','auto',11,29],['bridge','light',11,29]];
   for(const [scene,mode,count,placements] of cases) {
-    await page.goto(base+'/world.html?scene='+scene+(districts?'&flat':'&river')+'&quality='+mode);
+    await page.goto(base+'/world.html?district&scene='+scene+(districts?'&flat':'&river')+'&quality='+mode);
     await page.waitForFunction(()=>window.__world?.ready && window.__world.state,null,{timeout:90000});
     const info=await page.evaluate(async()=>{
       const el=document.querySelector('#gl'), gl=el.getContext('webgl2'), w=window.__world;

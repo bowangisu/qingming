@@ -35,7 +35,7 @@ the scroll among them.
 | Under the Rainbow Bridge | `bridge` (the default) | the bridge, the big boat and the near miss, eleven more boats, about forty buildings and stalls, the trackers |
 | Through the city gate | `gate` | the gate's platform with its walkable outer stair and passage, the tower on top, the camel caravan, the travellers outside |
 | The Sun family tavern | `tavern` | the tavern and its neighbours, the halls across the street, the storyteller's crowd, sedan chairs and donkeys |
-| Dr. Zhao's shop | `end` | the shop and its remedy boards, the square well, the parasols, the halls across the street; the porter you walk is the one painted here |
+| Dr. Zhao's shop | `end` | the shop and its remedy boards, the square well, the parasols, the halls across the street; the porter here inspired the two playable travellers |
 
 When the scroll has rolled up again, after the closing notes, a gallery of the seven scenes (a picture of each in 3D,
 made by `tools/make_thumbs.mjs`) leads back into any of them.
@@ -48,8 +48,68 @@ It uses selected string patterns, simplified slides, octave repeats and freely t
 `python tools/render_qin.py` renders the 1:58 loop with synthesized strings, NumPy and ffmpeg.
 Music selection and playback preferences are saved separately. Switching districts keeps this track playing.
 
-The other selection, 河上春晴 (*Clear Spring Day on the River*), is the site's existing
-zither and flute track. Both tracks remember their positions between the scroll and 3D scenes.
+**District music** includes 河上春晴 (*Clear Spring Day on the River*), an original piece for a plucked zither like the guzheng and an
+end-blown flute like the xiao, in the pentatonic gong mode on D, about two and a half minutes, looping. It is composed
+and synthesized note by note in `tools/make_music.py` (nothing sampled or recorded): the zither's strings as sums of
+decaying partials with a pick's click, its left-hand bends, shakes, falls and sweeps across the strings; the flute's
+breath, swells, late vibrato and grace notes; a synthesized hall. *Music* on the title page or in the header turns it on
+(browsers only allow sound after a click); the choice is remembered on the device, and the piece carries on from where
+it was between the scroll and the river scenes. *Willow Shade* plays along the willow path, on the country road
+and by the well. *Market Steps* plays at the city gate and the tavern. Each track remembers its own position.
+Run `python tools/make_scene_music.py` to render both variations with the original instruments.
+
+## Tea and dress on Tavern Street
+
+In **Activities**, select **Walk to the tea stall at Sun Tavern** or go directly to the
+[tea host](world.html?scene=tavern&meet=tea-host) under the parasol beside the tavern.
+Talk to her to start the ceremony, or use the tea card in **Activities** for a quick view.
+The tea seller on Rainbow Bridge can also introduce the demonstration. These views
+pause the world and return you to your original position, including when riding.
+
+- [Tea on Tavern Street](world.html?scene=tavern&activity=tea) is a 39-second 3D demonstration.
+  Watch the host grind, warm the bowl, sift, pour, whisk and serve. Select **Join the
+  whisking** before the whisk appears. During the close-up, swipe across the bowl,
+  tap **Whisk** or press Space in short strokes. Sixteen strokes fill the meter.
+  **Try whisking** at the end repeats the challenge. **Replay** starts the whole sequence.
+  Select **中文** or **English** for matching Kokoro narration and subtitles.
+  The host uses the same voices as in the street. Both practice outcomes have
+  their own recordings. **Sound** controls the effects separately.
+- [Northern Song dress](world.html?scene=tavern&activity=wardrobe) presents the tea host,
+  two guests, a porter, a dockhand and a scholar. Drag or use the rotation slider,
+  then choose **Look closer**. Use **Stand still** or **Walk** to compare the drape at
+  rest and in motion. Reduced motion starts the figures at rest. Close either view with × or Escape.
+
+### Evidence and interpretation
+
+The host wears a straight-front *beizi* over a light shirt and a pleated skirt.
+The [Henan Museum's study of late Northern Song figures](https://www.chnmus.net/ch/collection/appraise/details.html?id=512158796610969072)
+describes layered dress, side openings, sleeve widths and coiffures. The
+[Palace Museum discussion of Zhang Zeduan's scroll](https://www.dpm.org.cn/forum_detail/99722.html)
+and a [study of Song clothing in the painting](https://library.sdlivc.edu.cn/info/1060/5914.htm)
+inform the contrast between shorter working jackets and longer robes.
+
+The [Chinese Museums Association exhibition on tea](https://www.chinamuseum.org.cn/detail.html?contentId=921&id=14)
+describes powdered tea, whisking, black bowls and judging the foam.
+The [Chinese Intangible Cultural Heritage archive](https://www.ihchina.cn/art/detail/id/28104.html)
+describes mixing a paste and building froth. The game compresses the water additions
+and omits the transfer of powder from the grinder to the sieve. The tea shelter,
+dialogue, specific costumes, colours and scoring are interpretive. The scene does
+not establish that these individuals or this performance appear in the painting.
+
+### Rebuilding and testing
+
+Run `python tools/build_diancha.py` with Blender 4.5's bpy package to export
+`assets/studies/refined/willow-host.glb` and `diancha.glb`. The host shares a model
+with the street. A separate WebGL2 view uses the same geometry convention as the
+game and loads its utensils on demand. The hand targets follow the utensils, with
+elbow positions solved for both arms. The camera switches to a stable view under
+reduced motion. The tea surface uses a procedural shader to simulate foam.
+
+With the local server and Playwright available, run
+`node tools/check_diancha.mjs http://127.0.0.1:8176` and repeat with `--mobile`.
+The check verifies the host’s English and Mandarin MP3 requests, the foam challenge,
+all six outfits and return to the street. Run `node tools/check_residents.mjs http://127.0.0.1:8176`
+to check both voice tracks for all six added residents.
 
 ## The brush case
 
@@ -111,6 +171,14 @@ Run `node tools/check_scroll.mjs http://127.0.0.1:8000` with Playwright and a lo
 It walks the full route both ways, checking player displacement, ground contact, the bridge crossing,
 district order and scene requests. `tools/check_city.mjs` checks walking, riding, carts and
 comparisons. Add `--mobile` to that test for the portrait touch layout.
+
+## Choose a character
+
+Open [Character](world.html?scene=tavern&activity=character) in the 3D toolbar.
+On a phone, tap the person icon. Pick the indigo-clad male traveller or the
+jade-clad female traveller. Both share the same reach, pace and abilities.
+Switching keeps your current location, vehicle, cargo and story progress.
+The browser remembers your choice on this device.
 
 ## By road and river
 
@@ -232,18 +300,17 @@ at Y = 0 and the land raised to Y = 110. A point (X, Y, Z) is painted at *u* = X
   distant trees, roofs and towers are procedural scenery beyond the walkable area, imagined to carry the
   horizon through camera turns. They do not change the scroll, map or walking boundaries.
 - **Other boats** and the `&painted` version of the grain boat use the original painted hulls and cabins.
-- **The porter** in `src/figures.js` follows the figure outside Dr. Zhao’s shop. Open
-  `world.html?scene=bridge&porter` for the full figure or `world.html?scene=bridge&portrait` for his face
-  and stitched collar. Drag to orbit and use the wheel or pinch
-  to zoom toward his face. The camera follows him as he walks. His feet follow the slope of the bridge and
-  the two covered baskets swing independently from the shoulder pole. The player’s indigo jacket,
+- **The playable travellers** in `src/figures.js` draw on the porter outside Dr. Zhao’s shop. Open
+  `world.html?scene=bridge&porter` for the full figure or `world.html?scene=bridge&portrait` for a close-up.
+  Drag to orbit and use the wheel or pinch to zoom. Both travellers follow the slope of the bridge and
+  the two covered baskets swing independently from the shoulder pole. The jackets,
   red scarf, knotted parcels and double gourd are interpretive additions.
   Hold **Shift** to run or toggle **Run** on screen. **Space** jumps, **B** bows, and nearby
   onlookers can nod back. The buttons work with the touch pad. `src/porter.js` times the
   takeoff and landing relative to the walkable surface. Jumps preserve the existing boundaries.
 - **Walking** in `src/skeleton.js` uses 15 bones per pedestrian. Two-link inverse kinematics positions
   each ankle. Adjacent bones share the mesh at the knees, elbows, waist and neck. The same pose drives the
-  moving shadow. The porter holds his pole with both arms while each load pivots under it. The boat crew
+  moving shadow. Each traveller holds the pole with both arms while each load pivots under it. The boat crew
   use their own arm solver to keep their hands on the moving ropes, oars and poles.
 - **Figures and trees** in `src/street.js` use the porter's height and the painted positions as guides.
   Local +X points forward. The crew and street figures share shaped faces and folded robes. Finer features,
@@ -283,14 +350,15 @@ at Y = 0 and the land raised to Y = 110. A point (X, Y, Z) is painted at *u* = X
   `src/neighbors.js` each district and figure ID has its own role, two questions and replies,
   greeting and return greeting. Conversations and inferred occupations are fictional, including
   the passers added for street life. The historical notes remain separate.
-- **Voice** offers all 679 NPC lines in English and Mandarin, including clues, side quests and return visits.
+- **Voice** offers 703 NPC lines and 11 tea ceremony cues in English and Mandarin,
+  including clues, side quests and return visits.
   [Try the boatman in Mandarin](world.html?scene=bridge&meet&voice=zh). Press **E** to talk.
   Select **中文** or **English** during a conversation to hear the current line again in that language.
   **中文** displays simplified Chinese above the English line. Choices and navigation stay in English.
   **About this view** also has a language selector. The browser remembers the voice language and
   mute setting independently. A link with `voice=zh` or `voice=en` previews that language without unmuting.
   Speech is synthesized offline with Kokoro using 20 English and 8 Mandarin voices shared across
-  162 roles. Only the selected recording is fetched. Music and effects fade under speech and the
+  168 roles. Only the selected recording is fetched. Music and effects fade under speech and the
   waveform controls jaw movement. **Replay** repeats the current recording.
   To regenerate, install `kokoro-onnx`, Node and ffmpeg, then run
   `python tools/make_dialogue.py kokoro-v1.0.onnx voices-v1.0.bin` with local model files.

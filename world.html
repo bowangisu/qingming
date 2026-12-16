@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;600&display=swap">
-<link rel="stylesheet" href="world.css?v=atlas-1">
+<link rel="stylesheet" href="world.css?v=travellers-1">
 <link rel="stylesheet" href="music.css?v=brush-1">
 </head>
 <body>
@@ -50,9 +50,28 @@
 <nav id="explore" aria-label="Explore the scroll" hidden>
   <button id="story-open" aria-haspopup="dialog">Play story</button>
   <button id="journey">Journey <span id="journey-count"></span></button>
+  <button id="character-open" aria-label="Character" aria-haspopup="dialog" aria-controls="characters" title="Choose your character">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M3 21a9 8 0 0 1 18 0M8 14l5 5m3-5-7 7"/></svg><span>Character</span>
+  </button>
   <button id="activities" aria-haspopup="dialog">Activities</button>
   <button id="compare">Compare</button>
 </nav>
+<dialog id="characters" class="silk-panel" aria-labelledby="characters-title">
+  <header><span class="seal" lang="zh">行</span><h2 id="characters-title">Choose your character</h2>
+    <button id="character-close" aria-label="Close character selection">×</button>
+  </header>
+  <p class="lede">Switch at any time. Your place and story progress stay the same.</p>
+  <div class="travellers">
+    <button data-character="male" aria-pressed="false">
+      <canvas width="500" height="550" aria-hidden="true"></canvas>
+      <span>Male <small lang="zh">男</small></span>
+    </button>
+    <button data-character="female" aria-pressed="false">
+      <canvas width="500" height="550" aria-hidden="true"></canvas>
+      <span>Female <small lang="zh">女</small></span>
+    </button>
+  </div>
+</dialog>
 <dialog class="silk-panel" id="rides" aria-labelledby="rides-title">
   <header><span class="seal" lang="zh">行</span><h2 id="rides-title">By road and river</h2><button aria-label="Close activities" id="rides-close">×</button></header>
   <p class="lede">Choose a starting point. You can keep exploring after you reach your destination.</p>
@@ -61,9 +80,39 @@
     <button data-ride="boat"><img alt="" src="assets/world/bridge/ride.jpg"><span><small>Rainbow Bridge</small><strong>Row a skiff</strong>Pass beneath the arch.</span></button>
     <button data-ride="cart"><img alt="" src="assets/world/tavern/ride.jpg"><span><small>Sun Tavern</small><strong>Push a handcart</strong>Deliver baskets to the tavern.</span></button>
   </div>
+  <div id="visits"><div class="tea-choice"><button id="tea-visit"><span class="seal" lang="zh">茶</span><span><strong>Tea on Tavern Street · 点茶</strong><small>Watch the host prepare a bowl or try whisking it yourself.</small></span><span>→</span></button>
+    <button id="tea-walk" hidden>Walk to the tea stall at Sun Tavern →</button></div>
+  <button id="dress-visit"><span class="seal" lang="zh">衣</span><span><strong>Northern Song dress</strong><small>Watch six figures walk and see their clothing up close.</small></span><span>→</span></button></div>
   <div id="fleet-head"><h3>Explore freely</h3><select id="fleet-scene" aria-label="Visit a district"></select></div>
   <p class="ride-help">Choose a vehicle or walk to its dot on the map. Gold means ask the owner. Blue means ready to use.</p>
   <div id="fleet-list"></div>
+</dialog>
+<dialog id="diancha" aria-label="Song tea on Tavern Street">
+  <canvas id="tea-scene" aria-label="Tea host preparing powdered tea with two visitors"></canvas>
+  <p id="tea-loading" role="status">Setting the tea table…</p>
+  <div id="tea-stage" hidden>
+    <header><span class="seal" lang="zh">茶</span> Tavern Street <span id="tea-chapter"></span></header>
+    <section>
+      <div id="tea-step" lang="zh"></div>
+      <h2 id="tea-name"></h2>
+      <p id="tea-caption" aria-live="polite"></p>
+    </section>
+    <div class="tea-tools"><button id="tea-lang"></button><button id="tea-voice"></button><button id="tea-sound"></button></div>
+    <div class="tea-playback"><button id="tea-play"></button><button id="tea-join"></button>
+      <button id="tea-stroke" aria-keyshortcuts="Space" hidden>Whisk</button>
+      <progress id="tea-foam" value="0" max="1" aria-label="Foam" hidden></progress></div>
+    <progress id="tea-progress" value="0" max="39" aria-label="Tea preparation"></progress>
+  </div>
+  <div id="wardrobe" hidden>
+    <h2>Northern Song dress</h2>
+    <nav id="dress-list" aria-label="Choose an outfit"></nav>
+    <section><span id="dress-name" lang="zh"></span><h3 id="dress-role"></h3>
+      <p id="dress-notes"></p><small>Period-inspired reconstruction</small>
+    </section>
+    <div class="turn"><input type="range" id="dress-turn" aria-label="Rotate figure" min="-180" max="180">
+      <button id="dress-walk"></button><button id="dress-zoom"></button></div>
+  </div>
+  <button id="tea-exit" aria-label="Return to the game" autofocus>×</button>
 </dialog>
 <p id="ride-error" role="status" hidden></p>
 <section id="ride-status" hidden>
@@ -148,7 +197,7 @@
     </button>
   </div>
   <p class="hint" id="boat-hint" hidden>Drag to orbit the boat · scroll or pinch to zoom</p>
-  <div class="links"><button type="button" class="link" id="boat-view" aria-pressed="false" hidden>Boat view</button><button type="button" class="link" id="watch"><span class="long">Watch the near miss</span><span class="short">Near miss</span></button><button type="button" class="link" id="flat"><span class="long">See it as painted</span><span class="short">As painted</span></button><button type="button" class="link" id="sound" title="Ambient sounds and effects" aria-pressed="false">Sound off</button><span class="score"><button type="button" class="link" data-music data-music-label="Music" aria-pressed="false">Music off</button><span class="score-choice"><select aria-label="Background music" data-score><option value="mountains-water">Guzheng · High Mountains and Flowing Water</option><option value="scene">Clear Spring Day on the River</option></select></span></span></div>
+  <div class="links"><button type="button" class="link" id="boat-view" aria-pressed="false" hidden>Boat view</button><button type="button" class="link" id="watch"><span class="long">Watch the near miss</span><span class="short">Near miss</span></button><button type="button" class="link" id="flat"><span class="long">See it as painted</span><span class="short">As painted</span></button><button type="button" class="link" id="sound" title="Ambient sounds and effects" aria-pressed="false">Sound off</button><span class="score"><button type="button" class="link" data-music data-music-label="Music" aria-pressed="false">Music off</button><span class="score-choice"><select aria-label="Background music" data-score><option value="mountains-water">Guzheng · High Mountains and Flowing Water</option><option value="scene">District music · Changes with the scene</option></select></span></span></div>
 </footer>
 
 <p id="caption" aria-live="polite"></p>
@@ -192,9 +241,9 @@
 <script>
 {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const version = local ? Date.now() : 'atlas-1';
+  const version = local ? Date.now() : 'travellers-1';
   const imports = {};
-  for (const name of ['world', 'atlas', 'city', 'fleet', 'transport', 'skiff', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'collision', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music', 'quality', 'morning', 'landmarks', 'studies', 'finishes', 'animals']) {
+  for (const name of ['world', 'diancha', 'tea-scene', 'atlas', 'city', 'fleet', 'transport', 'skiff', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'collision', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music', 'quality', 'morning', 'landmarks', 'studies', 'finishes', 'animals']) {
     const path = './src/' + name + '.js';
     imports[path] = path + '?v=' + version;
   }

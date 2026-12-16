@@ -109,6 +109,141 @@ export function stridePose(stride,passing,porter,swings,time,look=0,attention=0,
   return out;
 }
 
+// Two damped responses per actor. Cloth follows the change of support
+// and the turn of the hips, then settles after the feet have stopped.
+const drapes=new WeakMap();
+export function clothMotion(id,dt,stride,passing,angle,run=0) {
+  let d=drapes.get(id);
+  if(!d) {
+    d={angle,lag:0,velocity:0,drag:0,speed:0,values:new Float32Array(4)};
+    drapes.set(id,d);
+  }
+  const effort=min(1,hypot(stride,passing))*(1+.44*run);
+  const turn=atan2(sin(angle-d.angle),cos(angle-d.angle));
+  d.angle=angle;
+  d.velocity+=max(-8,min(8,turn*15))*effort;
+  const n=max(1,Math.ceil(dt*96)),h=dt/n;
+  for(let i=0;i<n;i++) {
+    d.velocity+=((stride-d.lag)*103-12.8*d.velocity)*h;
+    d.lag+=h*d.velocity;
+    d.speed+=((effort-d.drag)*54-10.2*d.speed)*h;
+    d.drag+=h*d.speed;
+  }
+  d.values.set([stride,passing,d.lag,d.drag]);
+  return d.values;
+}
+
+// Separate skirt (20), open coat (21), ties (22), hanging sleeves
+// (23/24), back streamers (25), scarf (26), short jackets (27)
+// and yoke sleeves (28). Tags are shared by GLB and JS meshes.
+// Sample the posed shins at the height of a row, rather than rotating
+// the entire row with a thigh. The lower edge trails the lifted knee.
+export const fabricMotion=`
+uniform vec4 uCloth;
+void drape(inout vec3 p,inout vec3 normal,vec3 rest,float joint,float side) {
+  if(joint<20.) return;
+  float stepX=uCloth.x, rise=uCloth.y, lag=uCloth.z, travel=uCloth.w;
+  if(joint==26.) {
+    float tail=1.-smoothstep(58.,78.,rest.y);
+    p+=tail*vec3(-3.*travel-1.6*rise,1.6*travel,4.*lag-1.5*rise);
+    return;
+  }
+  if(joint==28.) {
+    float elbow=1.-smoothstep(56.,71.,rest.y);
+    p+=elbow*vec3(-.94*travel,.56*side*lag,side*.68*travel);
+    return;
+  }
+  if(joint==23. || joint==24.) {
+    float w=1.-smoothstep(34.,65.,rest.y);
+    p.x-=w*(1.9*travel+side*2.6*(lag-stepX));
+    p.z+=side*w*(1.15*travel+.76*rise);
+    p.y+=w*abs(lag)*1.1;
+    return;
+  }
+  bool tie=joint==22. || joint==25.;
+  float w=1.-smoothstep(tie?18.:6.,tie?56.:53.,rest.y);
+  if(joint==27.) {
+    float hem=1.-smoothstep(28.,51.,rest.y);
+    float flank=clamp(rest.z/12.,-1.,1.);
+    p.x+=hem*(flank*stepX*4.6-3.4*travel+lag);
+    p.y+=hem*(1.7*abs(rise)+.65*lag*flank);
+    p.z+=hem*(2.5*lag-1.6*rise+flank*travel);
+    normal.y+=hem*normal.x*.27*flank*stepX;
+    return;
+  }
+  if(w<=0.) return;
+  float lateral=clamp(rest.z/14.,-1.,1.);
+  float front=clamp(rest.x/12.,-1.,1.);
+  float phase=rest.y*.088+rest.z*.115;
+  float wave=lag*cos(phase)+rise*sin(phase);
+  float sweep=travel*(joint==21.?5.5:2.8);
+  if(joint==25.) {
+    p.x-=w*(8.*travel+2.5*wave);
+    p.z+=w*(6.*lag+side*2.*rise);
+    p.y+=w*(2.*travel+abs(wave));
+    return;
+  }
+  vec4 samplePoint=vec4(1.,rest.y,0.,1.);
+  float shin=1.-smoothstep(23.,34.,rest.y);
+  float l=(blendBone(3,4,shin)*samplePoint).x-1.;
+  float r=(blendBone(9,10,shin)*samplePoint).x-1.;
+  float thigh=mix(l,r,smoothstep(-9.,9.,rest.z));
+  float push=mix(min(l,r),max(l,r),smoothstep(-6.,6.,rest.x));
+  float billow=(1.-abs(front))*(.8*travel+1.7*wave);
+  float follow=mix(thigh,push,.41+.24*abs(front));
+  p.x+=w*(follow*.76-sweep*(.58-.42*front)+1.9*lateral*lag);
+  p.z+=w*(2.8*lag-1.7*rise+lateral*billow);
+  p.y+=w*(.94*abs(thigh)*.19+1.6*abs(wave)+travel*(1.-front));
+  if(joint==21.) {
+    float openEdge=side*w*smoothstep(0.,10.,abs(rest.z));
+    p.z+=openEdge*(1.8*travel+1.5*wave);
+    p.x+=openEdge*1.35*rise;
+  }
+  if(tie) {
+    p.x+=w*(1.2*travel+wave*1.4);
+    p.z+=w*(5.*lag+2.4*side*rise);
+    p.y+=w*abs(lag)*2.;
+  }
+  p.y=max(1.25,p.y);
+  normal.y+=w*(normal.x*(follow*.027-.08*travel)+normal.z*.16*wave);
+  normal.z+=w*normal.x*.14*wave;
+}
+`;
+
+// Repeat a five-petal motif on the unposed silk. Attenuate details
+// smaller than a pixel to keep small moving figures from sparkling.
+export const silkPrint=`
+flat in float silkPart;
+vec3 brocade(vec3 color,vec3 q) {
+  if(silkPart!=21. && silkPart!=24.)return color;
+  float u=silkPart==21.?atan(abs(q.z),q.x)*15.:q.x+.57*abs(q.z);
+  vec2 st=vec2(u,q.y+.85*sin(u*.31))/7.2;
+  float scale=length(fwidth(st));
+  st.x+=.5*mod(floor(st.y),2.);
+  vec2 p=fract(st)-.5;
+  float r=length(p), a=atan(p.y,p.x);
+  float petals=.165+.064*cos(5.*a+st.y*.26);
+  float ink=1.-smoothstep(.0,.026+scale*.46,abs(r-petals));
+  ink+=.62*(1.-smoothstep(.02,.085+scale*.4,r));
+  ink+=.58*(1.-smoothstep(.01,.055+scale*.36,length(abs(p)-vec2(.31,.3))));
+  return mix(color,vec3(1.,.87,.62),ink*.4*(1.-smoothstep(.074,.28,scale)));
+}
+`;
+
+// The street and the tea close-up share the same iris scale and glint.
+export const eyeShading=`
+vec3 shadeEye(vec3 col, vec2 st) {
+  float d=length(st), aa=clamp(fwidth(d)*.5,.012,.17);
+  float iris=1.-smoothstep(.433-aa,.433+aa,d);
+  vec3 brown=mix(vec3(.069,.042,.036),vec3(.286,.156,.069),
+    smoothstep(.15,.26,d)*(1.-smoothstep(.27,.395,d)));
+  col=mix(col*.77,brown,iris);
+  float catchlight=1.-smoothstep(.055,.098+aa,length(st-vec2(-.106,.099)));
+  col+=vec3(.61,.57,.53)*catchlight;
+  return col;
+}
+`;
+
 export const skinning = `
 uniform int uRig;
 uniform mat4 uBones[${count}];
@@ -116,6 +251,9 @@ uniform float uBlink;
 uniform vec2 uExpression;
 mat4 blendBone(int a, int b, float w) { return (1.-w)*uBones[a]+w*uBones[b]; }
 mat4 skin(float joint, float side, float y) {
+  if(joint==23.) joint=2.;
+  if(joint==24. || joint==26. || joint==28.)return uBones[1];
+  if(joint>=20. && y<46.) return uBones[0];
   int i=side<0. ? 3 : 9;
   if (joint==1.) {
     if(y<15.) return blendBone(i+2,i+1,smoothstep(4.,10.,y));
@@ -137,11 +275,12 @@ mat4 skin(float joint, float side, float y) {
 export function poseUniforms(gl,program) {
   const enabled=gl.getUniformLocation(program,'uRig');
   const bones=gl.getUniformLocation(program,'uBones[0]');
+  const cloth=gl.getUniformLocation(program,'uCloth'),still=new Float32Array(4);
   const expression=gl.getUniformLocation(program,'uExpression');
   const blink=gl.getUniformLocation(program,'uBlink');
   return actor=>{
     gl.uniform1i(enabled,actor?.bones ? 1 : 0);
-    if (actor?.bones) gl.uniformMatrix4fv(bones,false,actor.bones);
+    if (actor?.bones) {gl.uniformMatrix4fv(bones,false,actor.bones);gl.uniform4fv(cloth,actor.cloth||still);}
     gl.uniform1f(blink,actor?.blink || 0);
     gl.uniform2f(expression,actor?.expression || 0,actor?.brow || 0);
   };

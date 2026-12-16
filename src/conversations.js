@@ -1,6 +1,6 @@
 import { neighbors } from './neighbors.js';
 import { roles, storyScripts } from './stories.js';
-import { teaRound, teaLines } from './tea.js';
+import { teaRound, teaLines, teaStall, teaHost, teaNarration } from './tea.js';
 import { loanLines } from './fleet.js';
 
 // A role owns its own clips. Only the actual quest witnesses receive
@@ -17,6 +17,7 @@ for(const [scene,rows] of Object.entries(neighbors)) {
   }
 }
 const {flask,thanks,ready,lid,ask,taste,carry,coin}=teaLines;
+Object.assign(scripts[teaHost],teaNarration);
 Object.assign(scripts.Boatman,{flask,thanks,ask,coin});
 Object.assign(scripts['Tea seller'],{ready,lid,taste,carry});
 scripts.Innkeeper.taste=scripts['Street vendor'].taste=taste;
@@ -31,7 +32,7 @@ const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const get=id=>document.getElementById(id);
 const blend=(a,b,t)=>a+(b-a)*t;
 
-export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,sound,dialogue,trip,loans) {
+export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,sound,dialogue,trip,loans,showTea,playerHeight=height) {
   const tea=teaRound(scene,walk,sound,trip);
   const prompt=get('talk'), label=get('talk-label'), mark=get('speaker-mark');
   const cycle=get('cycle-speaker');
@@ -68,6 +69,8 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     dialogue.say(lines[0],scripts[lines[0]],words.textContent);
     active.duration=Math.min(5,words.textContent.length*.055);
     choices.replaceChildren();
+    if(showTea && (active.npc==='tea-host' || lines[0]==='Tea seller'))
+      option('Watch Song tea making · 点茶',()=>{end();showTea()},true);
     trip.quest.offer(active.npc,option,line=>page(0,line),end);
     for(const v of loans?.list||[]) if(v.owner===active.npc && v.spec.scene===scene)
       option('May I borrow the '+v.name.toLowerCase()+'?',()=>permission(v),true);
@@ -95,7 +98,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     // Look across their shoulders, favouring the speaker's face.
     const yaw=Math.atan2(side*dz-.37*dx,side*dx+.37*dz);
     const save={yaw:cam.yaw,pitch:cam.pitch,dist:cam.dist,focus:cam.focus,hx:porter.hx,hz:porter.hz};
-    const eyeDelta=pos[1]+89*target.actor.scale-porter.y-height*.89;
+    const eyeDelta=pos[1]+89*target.actor.scale-porter.y-playerHeight*.89;
     const gaze=Math.max(-.32,Math.min(.32,Math.atan2(eyeDelta,separation)));
     active={npc,pos,at:lastTime,save,yaw,separation,gaze,turn:target.actor.angle,remote:!!loan,district:loan?.spec.scene};
     porter.hx=dx/separation; porter.hz=dz/separation;
@@ -135,7 +138,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     cam.pitch=blend(cam.pitch,.19,k);
     const aspect=innerWidth/innerHeight;
     cam.dist=blend(cam.dist,Math.max(2.46*height,(separation+height*1.15)/(aspect*(aspect<1?.91:.68))),k);
-    cam.focus=[blend(porter.x,pos[0],.58),blend(porter.y,pos[1],.58)+.42*height,blend(porter.z,pos[2],.58)];
+    cam.focus=[blend(porter.x,pos[0],.58),blend(porter.y,pos[1],.58)+.42*height+.5*(playerHeight-height),blend(porter.z,pos[2],.58)];
   }
   function update(actors,view,show,dt) {
     if(active?.remote) return;
@@ -192,6 +195,8 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
         (.5-.5*(m[1]*x+m[5]*y+m[9]*z+m[13])/w)*innerHeight];
     }
     nearby=[];
+    const atCounter=scene===teaStall.district &&
+      Math.hypot(porter.x-teaStall.approach[0],porter.z-teaStall.approach[1])<height*.7;
     if(show) for(const a of actors) {
       if(!a.npc || !role(a) || a.alpha<.64) continue;
       const [x,y,z]=a.pos,d=Math.hypot(x-porter.x,z-porter.z);
@@ -202,7 +207,8 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
       const r=Math.min(49,Math.max(14,(foot[1]-head[1])*.19));
       // Favour the stationary witnesses on the bridge over passing traffic.
       const passing=scene==='bridge' && a.npc.startsWith('passer-') ? height*.86 : 0;
-      nearby.push({actor:a,head,foot,r,d:d+(a.npc===trip.preferred?-8*height:a.npc===tea.target?-4*height:0)+passing+Math.abs(head[0]/innerWidth-.5)*height});
+      const priority=a.npc===trip.preferred?8:a.npc===tea.target?4:atCounter && a.npc===teaStall.id?2:0;
+      nearby.push({actor:a,head,foot,r,d:d-priority*height+passing+Math.abs(head[0]/innerWidth-.5)*height});
     }
     nearby.sort((a,b)=>a.d-b.d);
     // Keep a manual selection while that person remains within reach.

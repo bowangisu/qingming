@@ -64,7 +64,7 @@ function checkDistrict(id,meshes,scene) {
 }
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url));
-const scenes={bridge:16,grain:17,gate:15,tavern:13,road:5,willow:6,end:11};
+const scenes={bridge:16,grain:17,gate:15,tavern:14,road:5,willow:6,end:11};
 for(const [id,count] of Object.entries(scenes)) {
   const scene=JSON.parse(read('assets/world/'+id+'/scene.json'));
   const loaded=new Set();

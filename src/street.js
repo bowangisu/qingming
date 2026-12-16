@@ -1,3 +1,4 @@
+import {teaStall} from './tea.js';
 import { skiff, oars } from './skiff.js';
 import { animal } from './animals.js';
 import { person, carterGrip } from './figures.js';
@@ -22,21 +23,28 @@ export const companions={
 
 // Costumes follow the speaker as the camera moves through all three
 // detail levels. Keys also cover companions and passing pedestrians.
+// Named traders and clerks retain their cut and headwear at every distance.
+export const tradeDress={
+  grain:{'passer-3':6,'passer-5':6},
+  bridge:{'passer-8':18,'deck-17':6,'boat-porters-22':1,'boat-porters-23':1,'boat-porters-25':1},
+  gate:{'passer-6':6},tavern:{'passer-6':6,'listener-2':18},end:{'shed-crowd':6,'passer-1':18}
+};
 export const women={
   road:{'reed-binder':11,'basket-maker':12},
-  willow:{'walker-2':12,'tea-host':10,'garland-maker':15},
+  willow:{'walker-2':12,'garland-maker':15},
   grain:{'passer-1':10,'passer-2':13,'passer-4':14},
   bridge:{'deck-5':16,'deck-9':13,'deck-13':10,'deck-18':14,'boat-porters-24':15,
     'street-29':12,'street-32':10,'street-34':11,'street-south-39':14,'passer-2':13,'passer-5':12,'passer-9':15},
   gate:{'traveller-4':11,'passer-2':13,'passer-4':10},
-  tavern:{'shop-man':12,'listener-4':10,fan:13,'walker-4':15,'passer-1':11,'passer-3':14,'passer-8':13},
+  tavern:{'tea-host':10,'shop-man':12,'listener-4':10,fan:13,'walker-4':15,'passer-1':11,'passer-3':14,'passer-8':13},
   end:{mother:14,aunt:13,vendor:11,'walker-shop':12,'walker-1':14,'shed-crowd-95':13,'shed-crowd47':11,'east-group-49':15,'passer-2':10,'passer-4':12}
 };
 // The two women at Zhao's counter share a single detail in the scroll.
 // Additional country neighbours have no cut-outs in the comparison.
 const residents={
   road:[['reed-binder',35881,157,.27],['basket-maker',36541,363,2.58]],
-  willow:[['tea-host',29756,895,.31],['garland-maker',30254,1661,-1.86]],
+  tavern:[[teaStall.id,...teaStall.host]],
+  willow:[['garland-maker',30254,1661,-1.86]],
   end:[['mother',1235,282,.65],['aunt',1298,285,2.55]]
 };
 
@@ -326,7 +334,8 @@ const berths = {
   'boat-3':[29020,-926,.97,2.27], 'boat-left':[26430,265,.86,-.05]
 };
 
-function model(key,distant=false) {
+const playable=new Set(['hero','courier','traveller','driver','mounted','oarsman','pilot','stern-pilot']);
+function model(key,distant=false,variant=0) {
   const m=sculpture(distant);
   switch(key) {
     case 'saddle': animal(m,'horse','saddled');break;
@@ -335,7 +344,7 @@ function model(key,distant=false) {
         for(let j=0;j<5;j++) m.box(-17+10*j,-2,0,9.5,4,47,wood);
         for(const side of [-1,1]) m.rod([-20,-3,side*16],[28,-18,side*16],3,wood);
       }
-      person(m,0,'driver');
+      person(m,variant,'driver');
       m.rod([34,57,-24],[34,57,29],2.5,wood);
       m.moving(16);
       m.rod([34,57,27],[-103,-64,85],2.6,wood,3.1);
@@ -343,9 +352,9 @@ function model(key,distant=false) {
       m.moving(0);
       break;
     case 'ferry': skiff(m);break;
-    case 'mounted': case 'driver': case 'traveller': person(m,0,key);break;
+    case 'mounted': case 'driver': case 'traveller': person(m,variant,key);break;
     case 'oarsman':
-      person(m,0,key,0,-6);
+      person(m,variant,key,0,-6);
       // The rower faces the stern. Forward controls follow this orientation.
       for(let j=0;j<m.vertices.length;j+=8) {
         m.vertices[j]=13-m.vertices[j];m.vertices[j+2]*=-1;
@@ -354,11 +363,11 @@ function model(key,distant=false) {
       }
       oars(m);break;
     case 'labourer':
-      person(m,1);
+      person(m,1,'labourer');
       m.oval(-10,77,-10,12,12,19,straw);
       m.rod([-10,66,-9],[-10,89,-9],2,rope);
       break;
-    case 'courier': case 'hero': case 'porter': person(m,0,key); break;
+    case 'courier': case 'hero': case 'porter': person(m,variant,key); break;
     case 'seated': person(m,4,'seated'); break;
     case 'sedan': case 'festival': chair(m,key==='festival'); break;
     case 'timber-worker': case 'basket-worker':
@@ -416,8 +425,8 @@ function subject(id,scene,variant) {
 
 // At shadow-map resolution a hand, a face or a wheel spoke is only a pixel.
 // Keep the large moving masses and their joints in a much simpler mesh.
-function silhouette(key) {
-  if(['ferry','oarsman','mounted'].includes(key)) return model(key,true);
+function silhouette(key,variant) {
+  if(['ferry','oarsman','mounted'].includes(key)) return model(key,true,variant);
   const m=sculpture();
   function body(x,z) {
     m.box(x,55,z,19,50,28,ink);
@@ -449,7 +458,7 @@ function silhouette(key) {
 // Trees live in world space so the same meshes also cast static shadows.
 // Figures share local meshes across the scene.
 
-export function buildStreet(S,scene,G,random) {
+export function buildStreet(S,scene,G,random,character=()=>'male') {
   const trees=[], trunks=[], cache=new Map();
   const goods=sculpture();
   // Rest each display directly on the fitted counter or tabletop.
@@ -486,7 +495,7 @@ export function buildStreet(S,scene,G,random) {
     }
     // Both bearers are part of the chair, with the poles aligned to their shoulders.
     if(id.startsWith('bearer-')) return null;
-    const key=women[district]?.[id]??subject(id,district,i);
+    const key=women[district]?.[id]??tradeDress[district]?.[id]??subject(id,district,i);
     if(berths[id]) {
       const [x,z,scale,angle]=berths[id];
       t.p=[x,0,z];
@@ -513,8 +522,10 @@ export function buildStreet(S,scene,G,random) {
   });
 
   function actor(key,pos,scale,angle,gait=0,walked=0,alpha=1,lean=0,swings=[0,0]) {
-    if(!cache.has(key)) {
-      const m=model(key), small=model(key,true);
+    const variant=playable.has(key) && character()==='female'?4:0;
+    const id=variant?'female/'+key:key;
+    if(!cache.has(id)) {
+      const m=model(key,false,variant), small=model(key,true,variant);
       const mount=['camel','horse','donkey','ox','rider','saddle'].includes(key);
       const upload=f=>G.mesh(f.vertices,f.indices,false,false,f.surface);
       const mesh=upload(m);
@@ -530,7 +541,7 @@ export function buildStreet(S,scene,G,random) {
         medium=upload(mid);
       }
       const low=upload(small);
-      cache.set(key,{mesh,medium,small:low,mount,shadow:mount?low:upload(silhouette(key))});
+      cache.set(id,{mesh,medium,small:low,mount,shadow:mount?low:upload(silhouette(key,variant))});
     }
     const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
     const matrix=[c,0,s,0, lean*c,scale,lean*s,0, -s,0,c,0, ...pos,1];
@@ -539,7 +550,7 @@ export function buildStreet(S,scene,G,random) {
     const radius = Math.max(width*.9,key==='gateway'||key==='fence'?320:145)*scale;
     const carrying=key==='hero'||key==='courier'||key==='porter';
     const pedestrian=typeof key==='number'||carrying||key==='labourer'||!!carters[key]||key==='driver'||key==='traveller';
-    const modelData=cache.get(key);
+    const modelData=cache.get(id);
     const pose=[gait,walked/scale/41,...swings];
     return {...modelData,key,pedestrian,carrying,scale,center:[pos[0],pos[1]+60*scale,pos[2]],radius,matrix,pose,pos,alpha,sw:width*scale,angle};
   }

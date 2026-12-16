@@ -1,3 +1,26 @@
+// Standing behind the counter, facing the lane. Keep the visitor stop
+// far enough forward for the porter's two baskets to clear the table.
+export const teaStall={
+  district:'tavern', id:'tea-host', table:[4056,245,-.25,.92],
+  host:[4052,302,-1.82], approach:[4014,154], parasol:[4109,285,1.28]
+};
+
+// One set of cue names for the captions, offline renderer and player.
+export const teaHost='Tavern Street tea host';
+export const teaNarration={
+  welcome:'Come closer. Watch how a little tea becomes a bowl of snow.',
+  grind:'Roll the broken tea cake to a fine powder.',
+  warm:'A warm bowl keeps the foam from fading too quickly.',
+  sift:'Only the finest powder passes through the sieve.',
+  paste:'A little hot water first. Work the powder into a smooth paste.',
+  whisk:'Whisk with short strokes. See the white foam against the dark glaze.',
+  serve:'Look at the rim. A fine foam holds to the sides of the bowl.',
+  enjoy:'The bowl is yours.',
+  practice:'Swipe back and forth, tap Whisk, or press Space to build the foam.',
+  winning:'Fine foam holds at the rim. A winning bowl!',
+  broken:'The foam has broken at the rim. Try quicker, shorter strokes.',
+};
+
 // A single delivery on Rainbow Bridge. The two endpoints are fixed figures
 // from the scroll, so neither can disappear at the end of a walking loop.
 export const seller='deck-5', boatman='deck-1';

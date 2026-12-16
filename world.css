@@ -467,8 +467,8 @@ body.picking #explore {visibility:hidden}
 #mount,#drive-actions button[aria-pressed=true] {background:#90361f}
 #mount kbd {font:inherit;font-size:14px;border:1px solid #ffefb8a8;padding:1px 5px;margin-right:8px}
 #mount:hover,#drive-actions button:hover {border-color:#ffebbd}
-body.driving :is(#controls #actions,#controls .speakers,#controls .walk-help .hint:not(#steer-help),#explore button:not(#activities),#pois,#waypoints,#flat,#boat-view,#watch,#errand) {display:none}
-body.driving #explore #activities {border:0}
+body.driving :is(#controls #actions,#controls .speakers,#controls .walk-help .hint:not(#steer-help),#explore button:not(#activities,#character-open),#pois,#waypoints,#flat,#boat-view,#watch,#errand) {display:none}
+body.driving #explore #character-open {border:0}
 body.driving #controls .walk-help {max-width:100%}
 @media(max-width:700px),(pointer:coarse) {
   #drive-actions button,#mount {font-size:14px;min-height:40px;padding:6px 9px}
@@ -579,4 +579,130 @@ body.driving #controls .walk-help {max-width:100%}
   .atlas-legend {font-size:14px;gap:0 14px}
   #atlas .atlas-actions button {font-size:14px;padding:11px 7px}
   #atlas-note {flex:1;line-height:1.2}
+}
+
+/* Tea pavilion */
+:is(#tea-visit,#dress-visit) {width:100%;margin-top:12px;display:flex;align-items:center;gap:14px;padding:12px 16px;text-align:left;color:#43311e;background:#fffae580;border:1px solid #94643680;border-radius:3px}
+:is(#tea-visit,#dress-visit):hover {border-color:#9d361c;background:#fffae5}
+:is(#tea-visit,#dress-visit) .seal {flex:none}
+:is(#tea-visit,#dress-visit) strong {display:block;font-size:19px;font-weight:500}
+:is(#tea-visit,#dress-visit) small {display:block;font-size:14px}
+:is(#tea-visit,#dress-visit) span:last-child {margin-left:auto;font-size:24px}
+#diancha {margin:0;inset:0;width:100%;max-width:none;height:100%;max-height:none;padding:0;border:0;overflow:hidden;background:#221a11;color:#fff2d5;--inset:clamp(18px,4vw,60px)}
+#diancha::backdrop {background:#231a11}
+#tea-scene,#tea-stage {position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#tea-loading {position:absolute;inset:45% 0 auto;text-align:center;font-size:20px}
+#tea-stage {pointer-events:none;background:linear-gradient(#1e130bac,transparent 16%,transparent 63%,#180e06db)}
+#tea-stage[hidden],#diancha [hidden] {display:none}
+#diancha button {font:inherit;border:1px solid #eed09c80;color:#fff0cc;background:#24180ecf;cursor:pointer;min-height:42px;padding:7px 15px;border-radius:3px;pointer-events:auto;touch-action:manipulation}
+#diancha button:hover,#diancha button:focus-visible {border-color:#f7d08d;color:white;outline-color:#fff2ca}
+#diancha #tea-exit {position:absolute;top:22px;right:var(--inset);font:25px/1 var(--f-text);padding:5px 13px}
+#diancha header {position:absolute;top:23px;left:var(--inset);display:flex;align-items:center;gap:12px;font-size:21px}
+#tea-chapter {font:15px var(--f-text);border-left:1px solid #f1d69d8f;padding-left:13px}
+.tea-tools,.tea-playback {position:absolute;right:var(--inset);display:flex;gap:8px;align-items:center}
+.tea-tools {top:22px;right:calc(var(--inset) + 54px)}
+.tea-playback {bottom:calc(38px + env(safe-area-inset-bottom))}
+#tea-stage section {position:absolute;left:var(--inset);bottom:calc(34px + env(safe-area-inset-bottom));max-width:min(500px,53vw);text-shadow:0 1px 12px #161008,0 1px 3px #190d03}
+#tea-step {font:36px/1.3 var(--f-brush);color:#ffda95}
+#tea-name {font-size:clamp(26px,3vw,45px);font-weight:400;line-height:1.1;margin:4px 0 7px}
+#tea-caption {margin:0;font-size:clamp(16px,1.55vw,22px);line-height:1.32}
+#diancha :is(#tea-join,#tea-stroke) {background:#97351eee}
+#tea-progress {position:absolute;bottom:0;left:0;width:100%;height:5px;accent-color:#e2aa65;border:none}
+#tea-foam {width:100px;height:12px;accent-color:#f3ecc8}
+@media(max-width:750px),(max-height:480px){
+  #tea-stage section {bottom:calc(87px + env(safe-area-inset-bottom));max-width:85vw}
+  .tea-playback {left:var(--inset);right:auto;bottom:calc(23px + env(safe-area-inset-bottom))}
+  #diancha button {font-size:14px;padding:5px 9px}
+  #diancha header {font-size:15px;gap:6px}
+  #tea-chapter {padding-left:5px;font-size:12px}
+  #tea-step {font-size:25px}
+  #tea-stage {background:linear-gradient(#241409bd,transparent 15%,transparent 58%,#1e1008f2)}
+  #tea-caption {font-size:16px}
+}
+@media(max-width:470px){#tea-chapter{display:none} #diancha header .seal {width:26px;height:28px;font-size:17px}}
+@media(max-height:480px) and (orientation:landscape){
+  #tea-stage section {bottom:16px;max-width:45vw}
+  .tea-playback {right:var(--inset);left:auto;bottom:16px}
+  #tea-caption {font-size:14px}
+  #tea-step {font-size:20px}
+}
+.tea-choice {display:flex;flex-direction:column}
+#tea-visit {flex:1}
+#tea-walk {border:none;background:transparent;text-align:left;padding:7px 2px;color:#87371d;font-size:15px}
+#tea-walk:hover,#tea-walk:focus-visible {text-decoration:underline}
+#visits {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#wardrobe {position:absolute;inset:0;background:linear-gradient(90deg,#180e06d9,transparent 43%,transparent 68%,#180e0688);pointer-events:none}
+#wardrobe :is(input,button) {pointer-events:auto}
+#wardrobe h2 {position:absolute;top:4%;left:var(--inset);margin:0;font-weight:400;font-size:clamp(22px,2.4vw,36px)}
+#dress-list {display:flex;position:absolute;right:var(--inset);top:50%;transform:translateY(-50%);flex-direction:column;gap:7px}
+#dress-list [aria-pressed=true] {background:#993923;border-color:#f6cb8a}
+#wardrobe section {position:absolute;top:48%;left:var(--inset);max-width:min(23vw,320px);transform:translateY(-50%);font-size:clamp(16px,1.6vw,21px);line-height:1.35}
+#dress-name {font:44px/1.1 var(--f-brush);color:#ffda95}
+#wardrobe h3 {font:34px var(--f-text);margin:8px 0}
+#wardrobe small {font-style:italic;color:#edd3a8;font-size:14px}
+#wardrobe .turn {position:absolute;left:50%;bottom:3%;transform:translateX(-50%);display:flex;align-items:center;gap:13px;white-space:nowrap}
+#dress-turn {accent-color:#a93824;width:min(26vw,260px)}
+@media (max-width:720px) {
+  #visits {grid-template-columns:1fr;gap:0}
+  #wardrobe {background:linear-gradient(#180f08be,transparent 23%,transparent 58%,#120a03ed)}
+  #wardrobe h2 {top:25px}
+  #dress-list {top:78px;left:14px;right:14px;transform:none;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  #wardrobe #dress-list button {font-size:13px;padding:4px 6px;min-height:34px}
+  #wardrobe section {top:auto;bottom:11%;transform:none;max-width:88%;font-size:14px}
+  #wardrobe h3,#dress-name {display:inline;font-size:24px;margin-right:9px}
+  #wardrobe p {margin:4px 0}
+  #wardrobe small {display:none}
+  #wardrobe .turn {gap:6px;width:92%}
+  #wardrobe .turn button {font-size:14px;padding:6px 10px}
+  #dress-turn {flex:1;min-width:0}
+}
+
+@media(max-width:570px) {
+  #diancha header {font-size:0}
+  #tea-chapter {display:none}
+  #diancha .tea-tools {gap:4px;right:calc(var(--inset) + 47px)}
+  #diancha .tea-tools button {padding:5px 7px}
+}
+@media(max-width:350px) {#diancha header {display:none}}
+@media(max-height:480px) and (orientation:landscape) {
+  #wardrobe h2 {font-size:16px;top:10px}
+  #wardrobe #dress-list {display:grid;grid-template-columns:1fr;position:absolute;top:72px;left:auto;right:3%;gap:3px;transform:none}
+  #wardrobe #dress-list button {font-size:13px;min-height:28px;padding:5px 8px}
+  #wardrobe section {position:absolute;bottom:auto;top:49%;transform:translateY(-50%);width:26vw;font-size:13px}
+  #wardrobe small {display:none}
+  #wardrobe h3,#dress-name {font-size:19px;display:inline;margin-right:5px}
+  #wardrobe .turn {left:56%;bottom:2%}
+  #dress-turn {width:23vw}
+}
+
+
+/* Portraits use the playable meshes, with the yoke put down. */
+#character-open {display:flex;align-items:center;gap:6px;justify-content:center}
+#character-open svg {color:#f1c582;flex:none}
+#characters {width:min(640px,94vw,99dvh)}
+#characters .seal {width:34px;height:36px;font-size:23px;flex:none}
+#characters .lede {color:#6c4932;margin:10px 0 18px;line-height:1.38}
+.travellers {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.travellers button {display:block;background:#fbf1d9;border:1px solid #a2815b;padding:4px;border-radius:3px;color:#4b301c}
+.travellers button:hover,.travellers button:focus-visible {outline:2px solid #963a23;outline-offset:2px}
+.travellers canvas {display:block;width:100%;height:auto;aspect-ratio:10/11;background:#d6bd92}
+.travellers span {display:flex;align-items:center;gap:8px;padding:10px 12px 8px;font-size:21px}
+.travellers small {font:17px var(--f-brush)}
+.travellers [aria-pressed=true] {color:#fff4d9;background:#8f3422;border-color:#8f3422}
+.travellers [aria-pressed=true] small {color:#ffdc94}
+.travellers [aria-pressed=true] span::after {content:'✓';margin-left:auto;color:#ffdc94}
+@media(max-width:655px){
+  #character-open span {display:none}
+  #explore #character-open {min-width:32px}
+  #characters {padding:18px}
+  #characters h2 {font-size:clamp(18px,5vw,24px)}
+  #characters header {gap:8px}
+  .travellers {gap:8px}
+  .travellers span {font-size:17px;gap:6px;padding:8px 4px}
+}
+@media(max-height:510px) and (orientation:landscape){
+  #characters {width:min(490px,94vw);padding:14px}
+  #characters .lede {display:none}
+  .travellers {margin:8px auto 0;max-width:calc(155dvh - 205px)}
+  .travellers span {font-size:16px;padding:4px 6px}
 }

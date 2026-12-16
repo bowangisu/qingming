@@ -27,6 +27,7 @@ function plan(id,scene,first,morning) {
     jobs.push([name==='seller' && morning?'tea-vendor':name,item.subject,item.origin && [item.origin]]);
   }
   if(first) return jobs;
+  if(morning && id==='tavern') jobs.push(['willow-host','tea-host']);
   // The tavern already has a painted subject called "parasol".
   if(morning) for(const name of districtProps[id]||[]) jobs.push([name,'prop/'+name]);
   if(scene.bridge) {

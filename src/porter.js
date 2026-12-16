@@ -1,3 +1,7 @@
+// Relative to the painted pedestrian scale. Use the horizontal factor
+// for stride length and basket clearance, the vertical one for framing.
+export const playerScale={horizontal:1.12,vertical:1.23};
+
 // Travel stays on the walkable surface. Air and compression are offsets from
 // that surface, so a landing follows the deck even on the slope of the arch.
 const gather=.09, flight=.64, settle=.24, greeting=1.15;

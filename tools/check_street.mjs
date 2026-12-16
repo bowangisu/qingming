@@ -114,3 +114,40 @@ for (const name of ['road','willow','grain','bridge','gate','tavern','end']) {
   assert.deepEqual(speakers,new Set(Object.keys(people[name])),name+' speaker coverage');
   console.log(name,speakers.size,'speakers ok');
 }
+
+// Switching the player must refresh each job's mesh while leaving NPCs,
+// cargo attachments and the seated/standing vehicle rig unchanged.
+{
+  let selected='male';
+  const scene=JSON.parse(readFileSync(new URL('../assets/world/tavern/scene.json',import.meta.url)));
+  const street=buildStreet(scene,'tavern',{mesh:(vertices,indices)=>({vertices,indices})},()=>.48,()=>selected);
+  const get=key=>street.actor(key,[0,110,0],1,0);
+  const jobs=['hero','courier','driver','mounted','traveller','oarsman','pilot','stern-pilot'];
+  const male=jobs.map(get),npc=get(0);
+  selected='female';
+  for(const [i,key] of jobs.entries()) {
+    const woman=get(key);
+    assert.notEqual(woman.mesh,male[i].mesh);
+    assert.notEqual(woman.small,male[i].small);
+    assert.deepEqual(woman.matrix,male[i].matrix);
+    assert.ok(woman.mesh.vertices.every(Number.isFinite));
+    assert.equal(woman.carrying,male[i].carrying);
+    const attachment=(mesh,part)=>{
+      const points=[];
+      for(let j=0;j<mesh.vertices.length;j+=8) {
+        if(Math.abs(mesh.vertices[j+4])===part)points.push(...mesh.vertices.slice(j,j+3));
+      }
+      return points;
+    };
+    if(woman.carrying || key==='pilot' || key==='stern-pilot') {
+      const tag=woman.carrying?3:16;
+      const points=attachment(woman.mesh,tag);
+      assert.ok(points.length);
+      assert.deepEqual(points,attachment(male[i].mesh,tag));
+    }
+  }
+  assert.equal(npc.mesh,get(0).mesh);
+  selected='male';
+  assert.equal(male[0].mesh,get('hero').mesh);
+  console.log('Both characters, jobs, held equipment and mesh reuse ok');
+}

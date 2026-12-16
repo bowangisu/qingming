@@ -1,7 +1,12 @@
-// Each score keeps its own playhead across pages.
+// A shared ensemble, with a separate playhead for each part of the scroll.
+const tracks={
+  willow:'willow-shade', road:'willow-shade', end:'willow-shade',
+  gate:'market-steps', tavern:'market-steps'
+};
 const KEY='qm-music';
-let track='mountains-water', want=false, level=.52;
-try { if(localStorage.getItem('qm-score')==='scene') track='along-the-river'; } catch {}
+let mode='mountains-water', district, track, want=false, level=.52;
+try { if(localStorage.getItem('qm-score')==='scene') mode='scene'; } catch {}
+const selection=()=>mode==='scene' ? tracks[district] || 'along-the-river' : mode;
 try { want=localStorage.getItem(KEY)==='on'; } catch {}
 let audio, ctx, gain, pauseTimer;
 const listeners=new Set();
@@ -74,7 +79,9 @@ export const music={
     if(audio && want) ramp(value,time);
   },
   onChange(f){listeners.add(f)},
-  select(next) {
+  district(scene) {
+    district=scene;
+    const next=selection();
     if(track===next) return;
     if(audio) {
       try { sessionStorage.setItem('qm-music-at-'+track,String(audio.currentTime)); } catch {}
@@ -86,16 +93,18 @@ export const music={
     track=next;
     if(want) start();
   },
-  setup() {
+  setup(scene) {
+    district=scene;
+    track=selection();
     const picker=document.querySelector('[data-score]');
-    picker.value=track==='along-the-river' ? 'scene' : track;
+    picker.value=mode;
     const label=()=>picker.title=picker.selectedOptions[0].textContent;
     label();
     picker.addEventListener('change',()=>{
-      const mode=picker.value;
+      mode=picker.value;
       try { localStorage.setItem('qm-score',mode); } catch {}
       label();
-      music.select(mode==='scene' ? 'along-the-river' : mode);
+      music.district(district);
     });
     document.addEventListener('click',e=>{ if(e.target.closest('[data-music]')) music.toggle(); });
     for(const event of ['pointerdown','keydown','touchend']) addEventListener(event,unlock,true);

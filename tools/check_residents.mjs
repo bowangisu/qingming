@@ -1,4 +1,4 @@
-// Exercise real game prompts, with a deterministic speech queue for headless browsers.
+// Exercise both language choices with real Kokoro clips and street prompts.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {neighbors} from '../src/neighbors.js';
@@ -11,14 +11,11 @@ try {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://**',route=>route.abort());
-  await page.addInitScript(()=>{
-    window.spoken=[];
-    Object.defineProperty(window,'speechSynthesis',{value:{
-      getVoices(){return []}, speak(u){window.spoken.push([u.text,u.lang])}, cancel(){window.spoken.push(null)}
-    }});
-  });
-  for(const scene of ['road','willow','end']) for(const [id,[role,,voice,hello]] of Object.entries(neighbors[scene])) {
-    if(voice!=='local') continue;
+  const speakers=new Set(['basket-maker','reed-binder','garland-maker','tea-host','mother','aunt']);
+  const loaded=url=>page.waitForResponse(r=>r.url().endsWith('/voices/'+url));
+  for(const scene of ['road','willow','tavern','end']) for(const [id,[role,,,hello]] of Object.entries(neighbors[scene])) {
+    if(!speakers.has(id)) continue;
+    const file=role.toLowerCase().replaceAll(' ','-')+'-hello.mp3';
     await page.goto(base+'/world.html?scene='+scene+'&meet='+id+'&voice=zh');
     await page.waitForFunction(()=>window.__world?.state?.p>.95);
     await page.waitForSelector('#talk',{timeout:5000});
@@ -27,16 +24,23 @@ try {
       await page.click('#cycle-speaker');
     }
     assert.equal(await page.innerText('#talk-label'),'Talk · '+role);
+    const chinese=loaded('zh/'+file);
     await page.keyboard.press('e');
     await page.waitForSelector('#conversation[open]');
     assert.equal(await page.innerText('#speaker'),role);
     assert.equal(await page.innerText('#speech'),hello);
-    assert.deepEqual(await page.evaluate(()=>spoken.at(-1)),[mandarin[role].hello,'zh-CN']);
+    assert.ok((await chinese).ok());
+    assert.equal(await page.innerText('#speech-zh'),mandarin[role].hello);
+    await page.waitForSelector('#voice.speaking');
+    const english=loaded(file);
     await page.click('[data-language="en"]');
-    assert.deepEqual(await page.evaluate(()=>spoken.at(-1)),[hello,'en-US']);
+    assert.ok((await english).ok());
+    await page.waitForSelector('#voice.speaking');
     await page.click('#bye');
-    assert.equal(await page.evaluate(()=>spoken.at(-1)),null);
+    await page.waitForSelector('#voice.speaking',{state:'hidden'});
+    speakers.delete(id);
     console.log(role,'prompt, captions, voice selection and dismissal passed');
   }
+  assert.equal(speakers.size,0);
   assert.deepEqual(errors,[]);
 } finally {await browser.close()}

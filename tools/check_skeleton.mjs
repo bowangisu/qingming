@@ -1,8 +1,8 @@
 // Exercise both ankles, the yoke attachments and elbow hierarchy throughout
 // a walk cycle, independently of rasterization or the camera.
 import assert from 'node:assert/strict';
-import { advance, begin, newMotion, stepDistance, swingLoads, turn } from '../src/porter.js';
-import { stridePose } from '../src/skeleton.js';
+import { playerScale, advance, begin, newMotion, stepDistance, swingLoads, turn } from '../src/porter.js';
+import { stridePose, clothMotion } from '../src/skeleton.js';
 import { sculpture } from '../src/street.js';
 import { person } from '../src/figures.js';
 
@@ -108,7 +108,7 @@ console.log('Porter jump, load pivots, recovery and greeting ok');
 
 // At steady speed each contact must stay fixed in world space. Test heel,
 // sole and toe separately so the angle of the shoe cannot disguise skating.
-for(const height of [88,104,116,120]) for(const speed of [1,1.4,1.8]) {
+for(const height of [88,104,116,120,104*playerScale.horizontal,120*playerScale.horizontal]) for(const speed of [1,1.4,1.8]) {
   const m=newMotion();
   advance(m,2,speed,height);
   const distance=stepDistance(m,height)*100/height;
@@ -159,3 +159,54 @@ assert.ok(body.swingL<0 && body.swingR<0,'loads should lag acceleration');
 for(let i=0;i<90;i++) swingLoads(body,1/60,0,0);
 assert.ok(Math.abs(body.swingL)<.001);
 console.log('Player contacts, weight transfer, turning and load recovery ok');
+
+// Loose layers must remain independent at every frame rate. A turn
+// across +/-pi is a small impulse, and an idle actor inherits no motion.
+for(const rate of [24,60,120]) {
+  const id={},dt=1/rate;
+  let last;
+  for(let i=0;i<rate*2;i++) {
+    const phase=i*dt*5.35;
+    last=clothMotion(id,dt,Math.sin(phase),Math.cos(phase),i<rate?3.14:-3.14);
+    assert.ok(last.every(v=>Number.isFinite(v)&&Math.abs(v)<1.5));
+  }
+  assert.ok(Math.abs(last[0]-last[2])>.1);
+  assert.deepEqual([...clothMotion({},dt,0,0,0)],[0,0,0,0]);
+  assert.ok(clothMotion(id,dt,0,0,-3.14)[3]>.6);
+  for(let i=0;i<rate*2;i++) last=clothMotion(id,dt,0,0,-3.14);
+  assert.ok(last.every(v=>Math.abs(v)<.001));
+}
+for(const [key,role,layers] of [[14,'',[20,21,22,24]],[18,'',[20,21,24]],[0,'hero',[25,26,27,28]]]) {
+  for(const medium of [false,true]) {
+    const m=sculpture();
+    m.medium=medium;
+    person(m,key,role);
+    const tags=new Set();
+    for(let i=4;i<m.vertices.length;i+=8)tags.add(m.vertices[i]);
+    assert.ok(m.vertices.every(Number.isFinite));
+    assert.equal(m.surface.length,m.vertices.length/2);
+    for(const layer of layers) {
+      assert.ok(tags.has(layer));
+      if(![20,26,27].includes(layer))assert.ok(tags.has(-layer));
+    }
+  }
+}
+console.log('Garment layers, cloth lag, turn wrap and settling ok');
+
+// Even the smallest pedestrian must keep a face on the head joint.
+// Check the eye patches on both sides, including their blink weights.
+for(const key of [0,1,2,3,4,5,6,10,11,12,13,14,15,16,17,18]) {
+  for(const distant of [true,false]) {
+    const m=sculpture(distant);
+    m.medium=!distant;
+    person(m,key);
+    const eyes=new Set();
+    for(let i=0;i<m.surface.length;i+=4) {
+      if(m.surface[i+2]!==4 || !m.surface[i+3]) continue;
+      assert.equal(m.vertices[i*2+4],6);
+      eyes.add(Math.sign(m.vertices[i*2+2]));
+    }
+    assert.ok(eyes.has(-1) && eyes.has(1),'Missing eyes for '+key);
+  }
+}
+console.log('Distant and midrange faces keep both eyes and the head joint');

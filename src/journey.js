@@ -17,9 +17,9 @@ export function journey(porter,cam,ground,cross,stop,face) {
     persist();
     get('receipt').textContent=done?tales[i].title+' · Complete · +'+(i?1:2)+' coins':'Next · '+log.current(i)[1]+' at '+names[log.current(i)[0]];
   });
-  let anchor,delay=0;
+  let anchor,delay=0,visit=null;
   function cancel(keepSpeaker=false) {
-    anchor=null;delay=0;
+    anchor=null;delay=0;visit=null;
     queue=[]; destination=null; if(!keepSpeaker) heading=null; following=false;
     status.hidden=true;
   }
@@ -27,15 +27,15 @@ export function journey(porter,cam,ground,cross,stop,face) {
     const local=destination===index;
     const stop=city?.find(p=>p.id===places[destination]);
     const target=stop ? following ? road.beside(stop.contact,bodyHeight) : stop.home : local ? following ? road.beside(contact,bodyHeight) : road.home : road.ends[Number(destination>index)];
-    queue=road.path([porter.x,porter.z],target);
-    status.textContent='Walking to '+(following?roles[destination]:names[destination])+'  ·  Stop';
+    queue=road.path([porter.x,porter.z],visit?.approach??target);
+    status.textContent='Walking to '+(visit?.label??(following?roles[destination]:names[destination]))+'  ·  Stop';
     status.hidden=false;
   }
-  function go(to,story=false,resume=false) {
+  function go(to,story=false,resume=false,guest=null) {
     if(book.open) book.close();
     stop(); cancel();
     if(to!==index) returnSide=null;
-    destination=to; following=story;
+    destination=to; following=story; visit=guest;
     cam.pTarget=1; cam.held=false; cam.focus=null; cam.dist=Math.min(cam.dist,820);
     // A player entering the story halfway along the scroll can reach the
     // first witness without retracing several unrelated districts.
@@ -80,6 +80,7 @@ export function journey(porter,cam,ground,cross,stop,face) {
   signs.forEach((b,i)=>b.onclick=()=>go(index+i*2-1));
   return {
     save,persist,cancel,log,quest,walkTo:id=>{if(places.includes(id)) go(places.indexOf(id))},follow:to=>go(to,true),
+    visit:guest=>go(places.indexOf(guest.district),false,false,guest),
     get index(){return index},
     get moving(){return destination!==null},
     get preferred(){return heading},
@@ -151,10 +152,11 @@ export function journey(porter,cam,ground,cross,stop,face) {
         }
       }
       if(!queue.length) {
-        const meet=following;
+        const meet=following, guest=visit;
         cancel();
         porter.vx=porter.vz=0;
-        if(meet) { heading=residents[index]; face(contact); }
+        if(guest) { heading=guest.id; face(guest.pos); }
+        else if(meet) { heading=residents[index]; face(contact); }
         return [0,0];
       }
       const [x,z]=queue[0],d=distance(porter,queue[0]);

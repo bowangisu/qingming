@@ -8,13 +8,14 @@
 // painted bridge, stretched between its curves; the porter and the crowd walk in world space. The scene
 // opens as the painting, flat, and lifts into 3D.
 
+import { diancha } from './diancha.js';
 import { bindAtlas } from './atlas.js';
 import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls, wallPlan } from './construction.js';
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
 import { parked, trips, channel, drive, team, riderHeading } from './transport.js';
 import { rowingShader } from './skiff.js';
-import { buildStreet, companions, women } from './street.js';
+import { buildStreet, companions, women, tradeDress } from './street.js';
 import { footprint, nearbyBodies, walk, shoulderTurn } from './collision.js';
 import { renderQuality } from './quality.js';
 import { districtMarket, drawMarket, wharfRoute } from './morning.js';
@@ -23,13 +24,13 @@ import { festival, react, windShader, riverShader } from './festival.js';
 import { catalogue,comparison } from './compare.js';
 import { journey } from './journey.js';
 import { names,residents,places } from './stories.js';
-import { seller } from './tea.js';
+import { seller, teaStall } from './tea.js';
 import { districtFleet, distanceTo, launch, freeWater } from './fleet.js';
 import { conversations, voice } from './conversations.js';
 import { landscape, earthShader, roads } from './landscape.js';
 import { materials } from './materials.js';
-import { advance, begin, newMotion, stepDistance, swingLoads, turn } from './porter.js';
-import { stridePose, skinning, poseUniforms } from './skeleton.js';
+import { playerScale, advance, begin, newMotion, stepDistance, swingLoads, turn } from './porter.js';
+import { stridePose, skinning, poseUniforms, clothMotion, fabricMotion, silkPrint, eyeShading } from './skeleton.js';
 import { dialogue } from './dialogue.js';
 import { isCity, cityIds, laneZ, giveWay, cityTextures, cityStream, districtAt, joinCity, fitLandmarks, alignedViews, surveyView } from './city.js';
 import { music } from './music.js';
@@ -47,6 +48,17 @@ const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
 const rad = d => d * Math.PI / 180;
 const $ = s => document.querySelector(s);
 const connected=!PAINTED && !params.has('district');
+// Preserve bookmarks to the original wayside demonstration.
+if(params.get('scene')==='willow' && (params.get('meet')===teaStall.id || params.get('activity')==='tea')) {
+  params.set('scene',teaStall.district);
+  history.replaceState(null,'','?'+params+location.hash);
+}
+let character='male';
+try {if(localStorage.getItem('qm-character')==='female')character='female'}catch {}
+// The connected world uses the wharf's 104-unit walker for all districts.
+// Keep horizontal stride and basket reach distinct from standing height.
+const playerHeight=()=>S.walker.height*(world.street?playerScale.vertical:1);
+const playerWidth=()=>S.walker.height*(world.street?playerScale.horizontal:1);
 let SCENE = /^[a-z]{1,20}$/.test(params.get('scene') || '') ? params.get('scene') : 'bridge';
 
 
@@ -61,16 +73,19 @@ uniform vec3 uFooting; // world-space deck grade and signed foot lift for the po
 in vec4 aSurface;
 out vec4 vSurface; out vec3 vRest;
 out vec3 vPigment;
+flat out float silkPart;
 uniform int uLine;          // 1: an ink line, a ribbon a few px wide: aPos one end, aNrm the other, aUV.x the side
 uniform vec2 uViewport;     // half the canvas, px
 uniform float uLineW;
 out vec3 vPos; out vec2 vUV; out vec3 vNrm; out float vPaintDepth;
 ${skinning}
+${fabricMotion}
 ${animalSkinning}
 ${rowingShader}
 ${windShader}
 void main() {
   vec3 local = aPos, normal=aNrm;
+  silkPart=uMode==16?abs(aUV.y):0.;
   vRest=aPos; vSurface=aSurface;
   vPigment = vec3(0.);
   if(uMode==24) {
@@ -98,6 +113,7 @@ void main() {
       }
       local=(bone*vec4(local,1.)).xyz;
       normal=mat3(bone)*normal;
+      drape(local,normal,aPos,joint,side);
     } else if (uMode==18 && joint==7.) {
       float weight=smoothstep(0.,165.,local.x);
       float phase=uWind*2.9-local.x*.068+uModel[3].z*.033;
@@ -170,6 +186,8 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 in vec3 vPigment;
+${silkPrint}
+${eyeShading}
 in vec3 vPos; in vec2 vUV; in vec3 vNrm; in float vPaintDepth;
 uniform highp int uMode;        // 0 river, 1 bank, 2 revetment, 3 textured mesh, 4 cut-out, 5 soft shadow, 6 marker, 7 flat colour,
                           // 8 the painting, flat, 9 painted surface (vUV holds the painting px it shows), 10 painted post
@@ -588,16 +606,8 @@ void main() {
       col = vPigment * (vec3(.63,.58,.552) + .596*diffuse + .102*N.y + .089*fibres)
           + vec3(.067,.047,.034)*sheen + .036*pow(1.-min(edge,1.),3.);
       col = mix(col,vPigment*(1.01+.048*fibres),uDay);
-      if (vSurface.z>3.5 && vSurface.z<4.5) {
-        vec2 st=vSurface.xy;
-        float d=length(st), aa=clamp(fwidth(d)*.5,.012,.17);
-        float iris=1.-smoothstep(.433-aa,.433+aa,d);
-        vec3 brown=mix(vec3(.069,.042,.036),vec3(.286,.156,.069),
-          smoothstep(.15,.26,d)*(1.-smoothstep(.27,.395,d)));
-        col=mix(col*.77,brown,iris);
-        float catchlight=1.-smoothstep(.055,.098+aa,length(st-vec2(-.106,.099)));
-        col+=vec3(.61,.57,.53)*catchlight;
-      }
+      col=brocade(col,vRest);
+      if (vSurface.z>3.5 && vSurface.z<4.5) col=shadeEye(col,vSurface.xy);
 #ifdef MORNING
       if(uMode==18 && uShade>1.5 && vSurface.z==35. && vPigment.r>vPigment.g*1.8)
         col=vec3(.88,.694,.423);
@@ -1073,7 +1083,7 @@ function buildStanding(studies) {
     const roof = Md.kind === 'traced' ? [0,1,4,5].map(i => [Md.pos[3*i], Md.pos[3*i+2]]) : Md.foot.pts;
     solids.push({ pts: roof, lo: eave-16, hi });
   }
-  const street = PAINTED ? null : buildStreet(S, SCENE, G, mulberry(112));
+  const street = PAINTED ? null : buildStreet(S, SCENE, G, mulberry(112),()=>character);
   return { street, bridge, boat, boats, models, sheet, stair, timbers, modelLines, boxShades, discShades, solids };
 }
 
@@ -1408,8 +1418,9 @@ function peopleQuads(view, t, e) {
         p.on==='deck' ? Math.atan2(sh.b[1],sh.b[0])+(i%2?1.3:-1.3) : i*2.4;
       const gait = loop && !REDUCED ? Math.sin(Math.PI*clock*loop.speed/22) : 0;
       const size = S.walker.height*(.81+(i%5)*.032);
-      const variant=women.bridge?.[p.sprite]??i%7;
+      const variant=women.bridge?.[p.sprite]??tradeDress.bridge[p.sprite]??i%7;
       const actor = world.street.actor(variant,pos,size/100,angle,gait,0,alpha,haul ? .18+hl.pull*.13 : (lean+bob*.3)/size);
+      actor.clothId=p;
       actor.passing=loop && !REDUCED ? Math.cos(Math.PI*clock*loop.speed/22) : 0;
       out.push({...actor,h:size,i,npc:p.sprite});
       continue;
@@ -1469,6 +1480,7 @@ function treeQuads(view, t, e) {
       const gait = loop ? Math.sin(Math.PI*walked/(22*scale)) : 0;
       if (key==='barge'||key==='grain') pos=[pos[0],pos[1]+bob,pos[2]];
       const actor = world.street.actor(key,pos,scale,yaw,gait,walked,alpha);
+      actor.clothId=T;
       actor.passing=loop && !REDUCED ? Math.cos(Math.PI*walked/(22*scale)) : 0;
       if(actor.mount) {
         if(portraitItem?.key===T.id) actor.alpha=1;
@@ -1514,8 +1526,9 @@ function crowdQuads(view) {
       if(S.city && !portraitItem && Math.abs(pos[0]-P0.x)>3600) continue;
       const angle = Math.atan2(b[1]*p.v,b[0]*p.v);
       const edge = Math.min(p.s + Ln.ext + 40, Ln.L + Ln.ext + 40 - p.s);
-      const pedestrian=world.street.actor(women[p.district]?.[p.npc]??p.variant%7,pos,p.h/100,angle,
+      const pedestrian=world.street.actor(women[p.district]?.[p.npc]??tradeDress[p.district]?.[p.npc]??p.variant%7,pos,p.h/100,angle,
         REDUCED?0:Math.sin(p.phase*Math.PI),0,clamp(edge/60,0,1));
+      pedestrian.clothId=p;
       pedestrian.passing=REDUCED?0:Math.cos(p.phase*Math.PI);
       if(p.district===SCENE) pedestrian.npc=p.npc;
       out.push(pedestrian);
@@ -1728,10 +1741,10 @@ function stepPorter(dt, want) {
   }
   if (moved > 4*dt) turn(P0,P0.x-x0,P0.z-z0,dt);
   if(world.street && !REDUCED && dt>0)
-    motion.yoke=shoulderTurn(P0,S.walker.height,ground,bodies,motion.yoke,dt);
+    motion.yoke=shoulderTurn(P0,playerWidth(),ground,bodies,motion.yoke,dt);
   const previous=Math.floor(P0.phase+.5);
-  const landed=advance(motion,dt,moved/(SPEED*Math.max(dt,1e-5)),S.walker.height);
-  P0.phase += moved / stepDistance(motion,S.walker.height);
+  const landed=advance(motion,dt,moved/(SPEED*Math.max(dt,1e-5)),playerWidth());
+  P0.phase += moved / stepDistance(motion,playerWidth());
   if(landed) { P0.swingLv+=.89; P0.swingRv-=.79; }
   // Phase crosses a half-integer on contact. A blocked walk is silent.
   if(world.street && (landed || (!motion.action && Math.floor(P0.phase+.5)!==previous))) {
@@ -1821,13 +1834,17 @@ function porterQuads(view, t) {
   const shadow = [[pos[0] - b[0] * w - nn[0] * d, y, pos[2] - b[1] * w - nn[1] * d], [pos[0] + b[0] * w - nn[0] * d, y, pos[2] + b[1] * w - nn[1] * d],
     [pos[0] - b[0] * w + nn[0] * d, y, pos[2] - b[1] * w + nn[1] * d], [pos[0] + b[0] * w + nn[0] * d, y, pos[2] + b[1] * w + nn[1] * d]];
   if (world.street) {
-    const actor = world.street.actor(trip?.quest.carrying?'courier':'hero',pos,Wk.height/100,Math.atan2(P0.hz,P0.hx),
+    const actor = world.street.actor(trip?.quest.carrying?'courier':'hero',pos,playerWidth()/100,Math.atan2(P0.hz,P0.hx),
       REDUCED?0:s*speed,0,1,0,REDUCED?[0,0]:[P0.swingL,P0.swingR]);
     const deck=porterOnBridge(), sh=world.bridge?.sh;
     const slope=deck ? (sh.deck(deck.s+1)-sh.deck(deck.s-1))*.5 : 0;
     actor.footing=[(1-motion.air)*slope*(sh?.b[0]||0),(1-motion.air)*slope*(sh?.b[1]||0),
       REDUCED ? 0 : Math.cos(P0.phase*Math.PI)*4.5*speed];
+    actor.matrix[5]=playerHeight()/100;
+    actor.center[1]=pos[1]+.58*playerHeight();
+    actor.clothId=P0;
     actor.passing=actor.footing[2]/4.5;
+    for(const corner of marker) corner[1]+=playerHeight()-Wk.height;
     return {shadow,actor,marker};
   }
   return { shadow, pieces: [quads[1], quads[2], quads[0]], marker };
@@ -2076,6 +2093,9 @@ function drawStanding(F, view, mirrored = false) {
       }
       G.draw(tree.mesh,{mode:17,alpha});
     }
+    // Convert the 100-unit standing figure into screen pixels. A zoom,
+    // a tall display or a larger actor can all make a face legible.
+    const projected=50*canvas.height/Math.tan(.5*view.fov);
     for (const a of F.sprites) {
       if (!visible(a) || a.alpha<=0) continue;
       if(portraitItem && !portraitItem.survey && portraitItem.group!=='Architecture' &&
@@ -2088,10 +2108,18 @@ function drawStanding(F, view, mirrored = false) {
       const distance2=dist2(view.eye,a.center)/(a.scale*a.scale);
       const study=world.studies?.get(a.source??a.npc);
       const vessel=a.key==='grain' || a.key==='barge';
-      const closeUp=a.speaking || ((a.mount || vessel) && portraitItem?.key===a.source);
+      const closeUp=a.speaking || (portraitItem && portraitItem.key===(a.source??a.npc));
+      const height=a.pedestrian ? projected/Math.sqrt(Math.max(1,distance2)) : 0;
       const range=vessel ? (MORNING?3900:2700) : MORNING && SCENE==='gate' && a.mount ? 1850 : 550;
-      const mesh=study && !mirrored && (closeUp || distance2<range**2) ? study :
-        closeUp && !mirrored ? a.mesh : mirrored || distance2>700**2 ? a.small : distance2>295**2 ? a.medium : a.mesh;
+      let mesh=a.small;
+      if(!mirrored) {
+        if(study && (closeUp || distance2<range**2 || height>=(a.npc===teaStall.id?88:210))) mesh=study;
+        else if(closeUp || distance2<=295**2) mesh=a.mesh;
+        else if(a.pedestrian) {
+          if(height>=370 && distance2<540**2) mesh=a.mesh;
+          else if(height>=132 || distance2<=700**2) mesh=a.medium;
+        } else if(distance2<=700**2) mesh=a.medium;
+      }
       G.draw(mesh,{mode:16,model:a.matrix,alpha:a.alpha});
       if(world.festival && (a.cup || (a===F.pq.actor && chat.carrying))) {
         // Follow the articulated wrist or the swinging pannier. Keep the
@@ -2168,6 +2196,25 @@ const sound = (() => {
     tone(out,t+.012,(wood?445:stone?730:185)*pitch,wood?360:stone?610:120,.065,.021*level);
     if(stone) tone(out,t+.034,1260*pitch,1100,.04,.012*level);
     if(wood && steps%4===1) creak(p,t+.028,.29,.095,.62);
+  }
+  function teaSound(effect) {
+    if(!ctx || !on)return;
+    const now=ctx.currentTime+.01;
+    if(effect==='clink') {
+      for(const f of [2340,4280,5630])tone(master,now,f,f*.998,.22,.019,.002);
+    } else if(effect==='pour') {
+      for(let i=0;i<12;i++){
+        const f=340+Math.random()*610;
+        tone(master,now+i*.037,f,f*1.38,.052,.009,.006);
+      }
+    } else {
+      // Short irregular brush and stone contacts, silent between strokes.
+      const whisk=effect==='whisk';
+      for(let i=0;i<17;i++){
+        const f=(whisk?750:130)+Math.random()*(whisk?1630:340);
+        tone(master,now+Math.random()*(whisk ? .09 : .24),f,f*.68,.026,.003,.005);
+      }
+    }
   }
   function trade(event,p) {
     if(!ctx || !on) return;
@@ -2302,7 +2349,7 @@ const sound = (() => {
       for(const group of [markets,creakers,birds,bells,hooves]) group.length=0;
       if(ctx) populate();
     },
-    step,trade,
+    step,trade,teaSound,
     transport(kind,index,wood) {
       if(!ctx || !on) return;
       const p=porterAt(),t=ctx.currentTime+.008;
@@ -2632,8 +2679,8 @@ function frame(now) {
   // A queued animation frame can predate the district's load completion.
   const elapsedMs=Math.max(0,now-last);
   const dt = Math.min(.05, elapsedMs/1000 || 0); last = now;
-  if($('#atlas').open) {
-    // Keep looping pedestrians at their actual positions while reading the map.
+  if($('#atlas').open || $('#diancha').open || $('#characters').open) {
+    // Hold the street clock while a full-screen view or character choice is open.
     t0+=elapsedMs;
     requestAnimationFrame(frame);
     return;
@@ -2667,7 +2714,7 @@ function render(dt, t, draw=true, storyTime=t) {
   const height = 34 + ease(cam.p) * clamp(((cam.eff ?? cam.dist)-1000)/1000, 0, 1) * S.walker.height;
   // At portrait distances orbit the shoulders, then follow the gaze
   // forward as the camera pulls back to street scale.
-  const h = S.walker.height;
+  const h = playerHeight();
   const framing = cam.dist/h*Math.min(1,innerWidth/innerHeight*1.41);
   const close = world.street ? 1-smooth(2.48,3.8,framing) : 0;
   const portrait = 1-smooth(.86,2.04,cam.dist/h);
@@ -2835,6 +2882,7 @@ function render(dt, t, draw=true, storyTime=t) {
       if(a.speaking) a.brow=.52+.32*Math.sin(clock*4.3);
       a.bones=stridePose(clamp(a.pose[0],-1,1),clamp(a.passing||0,-1,1),
         a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor && !riding() ? motion : a.push);
+      if(a.clothId && !REDUCED) a.cloth=clothMotion(a.clothId,dt,a.pose[0],a.passing||0,a.angle,a===pq.actor?motion.run:0);
       const cycle=clock%4.31;
       a.blink=smooth(1.64,1.73,cycle)*(1-smooth(1.75,1.88,cycle));
     }
@@ -3218,8 +3266,47 @@ function driveFrame(dt) {
   if($('#bearing').textContent!==(v.complete?'✓':'↑')) $('#bearing').textContent=v.complete?'✓':'↑';
   $('#bearing').style.transform='rotate('+(v.complete?0:-bearing)+'rad)';
 }
+function bindCharacters() {
+  const panel=$('#characters'),options=panel.querySelectorAll('[data-character]');
+  const sync=()=>{
+    for(const option of options)option.setAttribute('aria-pressed',String(character===option.dataset.character));
+  };
+  sync();
+  $('#character-open').onclick=async()=>{
+    if(changing || chat?.open || panel.open)return;
+    input.keys.clear();input.run=false;input.stick=[0,0];showRun();
+    panel.showModal();
+    panel.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    if(!panel.querySelector('canvas[data-ready]')) {
+      try {
+        const {characterPortraits}=await import('./tea-scene.js');
+        characterPortraits(panel.querySelectorAll('canvas'));
+      } catch(error) {
+        // The choices remain usable if another WebGL context is unavailable.
+        for(const c of panel.querySelectorAll('canvas'))c.style.display='none';
+        console.warn('Character preview unavailable',error);
+      }
+    }
+  };
+  $('#character-close').onclick=()=>panel.close();
+  for(const option of options) option.onclick=()=>{
+    character=option.dataset.character;
+    try {localStorage.setItem('qm-character',character)}catch {}
+    sync();
+    panel.close();
+    if(!cam.pTarget) {cam.held=false;stepIn();flatLabel()}
+  };
+}
 function bindActivities() {
   const menu=$('#rides');
+  $('#tea-walk').onclick=()=>{
+    const guest=world.street.neighbors.find(n=>n.id===teaStall.id);
+    if(!guest)return;
+    menu.close();
+    trip.visit({...guest,approach:teaStall.approach,label:'the tea stall at Sun Tavern'});
+  };
+  $('#tea-visit').onclick=()=>{menu.close();showTea()};
+  $('#dress-visit').onclick=()=>{menu.close();showTea(true)};
   const select=$('#fleet-scene');
   for(const [i,id] of places.entries()) select.add(new Option(names[i],id));
   select.onchange=async()=>{
@@ -3239,6 +3326,7 @@ function bindActivities() {
       try{button.classList.toggle('done',localStorage.getItem('qm-trip-'+button.dataset.ride)==='done')}catch{}
     }
     input.keys.clear();input.run=false;input.stick=[0,0];showRun();
+    $('#tea-walk').hidden=riding() || !world.street.neighbors.some(n=>n.id===teaStall.id);
     showFleet();menu.showModal();
   };
   $('#rides-close').onclick=()=>menu.close();
@@ -3295,6 +3383,7 @@ function bindInput() {
   const keys = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
   const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
   addEventListener('keydown', e => {
+    if($('#diancha').open || $('#characters').open)return;
     if($('#atlas').open) {
       if(e.key.toLowerCase()==='m' && !e.repeat) $('#atlas').close();
       return;
@@ -3439,11 +3528,13 @@ function setupPage() {
   $('#watch').hidden = !S.drama;
   $('#boat-view').hidden=SCENE!=='bridge' || !world?.boat?.frame;
 }
+let showTea;
 async function start() {
   window.__world = { ready: false };
   canvas = $('#gl');
   try { G = createGL(canvas); } catch (e) { $('#loader p').textContent = 'This needs WebGL 2, which this browser does not provide. A recent Chrome, Edge, Firefox or Safari will show it.'; console.error(e); return; }
   speech=dialogue(playing=>{ speaking=playing; mix(); });
+  showTea=diancha(speech,sound,REDUCED);
   try { install(await loadDistrict(SCENE)); }
   catch(e) { $('#loader p').innerHTML='Unable to load the 3D view. <a href="index.html">Back to the scroll</a>';console.error(e);return; }
   if(trip) compare=comparison(getSubjects,photograph,()=>{
@@ -3468,7 +3559,7 @@ async function start() {
   bindNotes();
   addEventListener('resize',()=>{resize();setupMap()});
   bindInput();
-  if(trip) bindActivities();
+  if(trip) {bindActivities();bindCharacters()}
   const activity=params.get('activity');
   if(trip && fleet.has('route-'+activity)) chooseRide(activity);
   else if(S.city && (params.has('walk') || ['gate','tavern','end'].includes(SCENE)) && !params.has('flat') && !params.has('meet') && !params.has('portrait')) {
@@ -3480,10 +3571,10 @@ async function start() {
   else if (params.has('meet') && world.street) {
     cam.p=cam.pTarget=1; cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
     cam.yaw=SCENE==='bridge'?rad(34):HOME.yaw; cam.pitch=rad(16); cam.snap=true;
-    const guest=world.street.neighbors.find(n=>n.id===params.get('meet'));
+    const guest=world.street.neighbors.find(n=>n.id===params.get('meet') && n.district===SCENE);
     if(guest) {
       const [x,,z]=guest.pos;
-      const at=SCENE==='end'?[x,z-75]:[x+90*Math.cos(guest.angle),z+90*Math.sin(guest.angle)];
+      const at=guest.id===teaStall.id?teaStall.approach:SCENE==='end'?[x,z-75]:[x+90*Math.cos(guest.angle),z+90*Math.sin(guest.angle)];
       if(placePorter(...at)) meet(guest.pos);
     }
     // A view into the circle of listeners from its open side.
@@ -3501,11 +3592,11 @@ async function start() {
     if (world.bridge && porterOnBridge()) { P0.hx *= -1; P0.hz *= -1; }
     cam.yaw = Math.atan2(P0.hx,-P0.hz)+rad(37);
     cam.pitch = rad(12);
-    cam.dist = S.walker.height*Math.max(2.84,1.85*innerHeight/innerWidth);
+    cam.dist = playerHeight()*Math.max(2.84,1.85*innerHeight/innerWidth);
     if (params.has('portrait')) {
       cam.yaw-=rad(13);
       cam.pitch=rad(4);
-      cam.dist=S.walker.height*Math.max(.64,.43*innerHeight/innerWidth);
+      cam.dist=playerHeight()*Math.max(.64,.43*innerHeight/innerWidth);
     }
     cam.pTarget = cam.p = 1;
     cam.snap = true;
@@ -3517,7 +3608,7 @@ async function start() {
   }
   else if (params.has('flat')) { cam.held = true; flatLabel(); }
   else setTimeout(stepIn, REDUCED ? 0 : 1500);
-  music.onChange(mix); music.setup();
+  music.onChange(mix); music.setup(SCENE);
   $('#sound').addEventListener('click', mix);
   Object.assign(window.__world, {
     ready: true,
@@ -3541,12 +3632,14 @@ async function start() {
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
     drama: (cine = false, at = 0) => { played = true; q_drama = null; startDrama(cine); q_drama.from = at; },
-    info: () => ({ scene: SCENE,city:!!S.city,detail:S.city?[...S.city.stream.ready]:[], studies:[...(world.studies?.keys()||[])], quality:quality.mode, market:world.market?.length||0, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
+    info: () => ({ scene: SCENE,character,playerHeight:playerHeight(),city:!!S.city,detail:S.city?[...S.city.stream.ready]:[], studies:[...(world.studies?.keys()||[])], quality:quality.mode, market:world.market?.length||0, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
   });
   requestAnimationFrame(now => {
     last=t0=now; document.body.classList.add('ready'); frame(now);
     if(riding()) return;
-    if(trip && S.city && params.has('walk')) {
+    if(trip && activity==='character') $('#character-open').click();
+    else if(trip && ['tea','wardrobe'].includes(activity))showTea(activity==='wardrobe');
+    else if(trip && S.city && params.has('walk')) {
       trip.walkTo(params.get('walk'));
       const url=new URL(location.href);
       url.searchParams.delete('walk');
@@ -3605,6 +3698,7 @@ async function cross(id,side) {
     url.searchParams.set('scene',id);
     for(const key of ['meet','portrait','boat','river','flat','porter','journey','story','compare','activity','fleet']) url.searchParams.delete(key);
     history.replaceState(null,'',url);
+    music.district(id);
     sound.district();
   } catch(error) {
     console.error(error);
@@ -3757,7 +3851,7 @@ function enterCity(id) {
   const part=S.city.parts[id];
   S.page=part.page;S.pois=part.pois;S.home=part.home;S.sound=part.sound;S.drama=part.drama;
   setupPage();setupPois();trip.enter(id);setupChat();
-  sound.district();
+  sound.district();music.district(id);
   if(!$('#note').hidden) closeNote();
   const url=new URL(location.href);
   url.searchParams.set('scene',id);
@@ -3789,7 +3883,7 @@ function setupChat() {
     };
     chat=conversations(SCENE,cam,P0,S.walker.height,REDUCED,blocked,()=>{
       trip.cancel(true); stopWalking();
-    },visit,(event,pos)=>sound.trade(event,pos),speech,trip,{list:[...fleet.values()],take:mountVehicle});
+    },visit,(event,pos)=>sound.trade(event,pos),speech,trip,{list:[...fleet.values()],take:mountVehicle},showTea,playerHeight());
 }
 let compare,subjects=[],portraitItem,lastClock=0;
 async function getSubjects() {

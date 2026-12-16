@@ -1,5 +1,4 @@
 import { mandarin } from './mandarin.js';
-import { cast } from './conversations.js';
 
 // Only the selected line is fetched. Its actual waveform drives the speaker's face.
 export function dialogue(onChange) {
@@ -59,13 +58,14 @@ export function dialogue(onChange) {
     const id=request;
     try {
       if(!line?.key && !line?.translation) throw Error('No voice line');
-      // Extra country residents use an installed voice. Keep the same
-      // caption, mute, stop, language and replay controls as recorded clips.
-      if(line.translation || cast[line.role]==='local') {
-        const voice=new SpeechSynthesisUtterance(language==='zh'?(line.translation||mandarin[line.role][line.key]):line.text);
-        voice.lang=language==='zh'?'zh-CN':'en-US';
+      // Only ad hoc permission replies lack a recording key. The tea
+      // stage has its own language switch independent of the street.
+      const spoken=line.language||language;
+      if(!line.key) {
+        const voice=new SpeechSynthesisUtterance(spoken==='zh'?line.translation:line.text);
+        voice.lang=spoken==='zh'?'zh-CN':'en-US';
         const voices=speechSynthesis.getVoices().filter(v=>v.localService && v.lang.replace('_','-')===voice.lang);
-        const preferred=language==='zh'?/Tingting|Meijia|Xiaoxiao|Flo/i:/Samantha|Victoria|Karen|Zira|Flo/i;
+        const preferred=spoken==='zh'?/Tingting|Meijia|Xiaoxiao|Flo/i:/Samantha|Victoria|Karen|Zira|Flo/i;
         const choice=voices.find(v=>preferred.test(v.name))||voices[0];
         if(choice) voice.voice=choice;
         voice.rate=.94;
@@ -79,7 +79,7 @@ export function dialogue(onChange) {
         show();
         return;
       }
-      const folder=language==='zh'?'assets/voices/zh/':'assets/voices/';
+      const folder=spoken==='zh'?'assets/voices/zh/':'assets/voices/';
       const url=folder+line.role.toLowerCase().replaceAll(' ','-')+'-'+line.key+'.mp3';
       if(!ctx) {
         ctx=new (window.AudioContext || window.webkitAudioContext)();
@@ -138,6 +138,10 @@ export function dialogue(onChange) {
   show();
   return {
     stop,
+    narrate(role,key,language) {
+      line={role,key,language};
+      play();
+    },
     say(role,lines,text,translation) {
       const key=Object.keys(lines).find(k=>lines[k]===text);
       line={role,key,text,translation};

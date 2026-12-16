@@ -1,3 +1,4 @@
+import {teaStall} from './tea.js';
 import { sculpture } from './street.js';
 
 // Small props, signs and their breeze. The crossbars are anchored at the
@@ -37,10 +38,22 @@ export function festival(G,S) {
     posts.rod(at(-6,0,25),at(w+13,0,25),2.3,0x66452f);
     posts.rod(at(0,30,0),at(0,0,24),1.5,0x845c35);
     const kind=/tea|awning/.test(m.id)?0:/tavern|inn|restaurant/.test(m.id)?1:2;
+    banner(at,w,kind,[-dz*out,0,dx*out]);
+  }
+  // Suspend a tea banner from the street side of the parasol. The
+  // shop's wine signs remain on the building behind the counter.
+  if(S.models.some(m=>m.id==='sun-tavern')) {
+    const [x,z,k]=teaStall.parasol,y=S.bank+111*k;
+    const at=(u,v,w)=>[x+u,y-v,z-w];
+    posts.rod(at(0,0,0),at(0,0,40),2,0x64402a);
+    posts.rod(at(-3,0,39),at(48,0,39),1.7,0x64402a);
+    banner((u,v,w)=>at(u,v,w+14),39,0,[0,0,-1]);
+  }
+  function banner(at,w,kind,normal) {
     for(let i=0;i<=18;i++) for(let j=0;j<=8;j++) {
       const s=j/8,t=i/18,k=vertices.length/8;
       const p=at(4+w*s,1+2*w*t+t*t*2*Math.sin(s*7),25+2*Math.sin(s*9)*t);
-      vertices.push(...p,(kind+.006+s*.988)/3,t,-dz*out,0,dx*out);
+      vertices.push(...p,(kind+.006+s*.988)/3,t,...normal);
       if(i && j) indices.push(k-10,k-1,k,k,k-9,k-10);
     }
   }

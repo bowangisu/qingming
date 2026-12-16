@@ -3,11 +3,11 @@
 // Passers and companions added to a painted group have invented occupations.
 export const neighbors={
   road:{
-    "basket-maker":["Basket maker","筐","local","Mind the rim of that basket. The willow is still damp.",
+    "basket-maker":["Basket maker","筐","bf_emma","Mind the rim of that basket. The willow is still damp.",
       "Why keep it damp?", "A dry rod snaps at the corner. I bend it over my knee while it still gives.",
       "Who ordered these?", "The charcoal drover. He wants a pair that weigh the same, right down to the last twig.",
       "Come see how firmly the rim holds now."],
-    "reed-binder":["Reed binder","葦","local","I cut these reeds downstream where the current slows.",
+    "reed-binder":["Reed binder","葦","bf_alice","I cut these reeds downstream where the current slows.",
       "How deep is the river?", "See the dark rings on those bridge piles? Last week the water was up to the highest one.",
       "What will you make?", "A sleeping mat for my sister. She says mine lie flat even at the corners.",
       "Still watching those ripples?"],
@@ -21,11 +21,7 @@ export const neighbors={
       "Five noses still following me."],
   },
   willow:{
-    "tea-host":["Wayside tea host","茗","local","Take the shady seat. The bearers will need the sunny one to dry their coats.",
-      "How do you know they are coming?", "I see the flowers bobbing over the hedge long before I see the chair.",
-      "What is in the little jar?", "Ginger. One thin slice makes the whole pot smell sweet.",
-      "Your place in the shade is still free."],
-    "garland-maker":["Garland maker","環","local","Hold this end while I tuck in the last sprig.",
+    "garland-maker":["Garland maker","環","af_bella","Hold this end while I tuck in the last sprig.",
       "Why willow?", "It bends into a circle without a knot. Even a small child can wear it.",
       "Where did the flowers go?", "My cousin tied the best ones to the sedan chair. I kept the buds for tomorrow.",
       "Just in time to try on the next one."],
@@ -457,6 +453,10 @@ export const neighbors={
       "Now I need room for the wall."],
   },
   tavern:{
+    "tea-host":["Tavern Street tea host","茗","af_heart","Come in under the parasol. There’s time for a bowl before the storyteller gets to the good part.",
+      "How do you keep up with the crowd?", "I grind the tea before the lunch rush. When the tavern doors open, my hands scarcely leave the whisk.",
+      "Why use a dark bowl?", "See how the white foam stands out? Watch the edge and you can tell how long it holds.",
+      "Back for another bowl? I’ve kept a place for you."],
     "storyteller":["Storyteller", "書", "bm_fable", "A man paid me a copper to tell him how to double his money.",
       "What did you tell him?", "“Fold your purse in half.” He laughed so hard he gave me a second copper.",
       "Did it work?", "For me, certainly. For him? Come back tomorrow and I may have an ending.",
@@ -575,11 +575,11 @@ export const neighbors={
       "Look up when you pass here tonight."],
   },
   end:{
-    "mother":["Mother at the counter","兒","local","My son has been counting the jars since we got here.",
+    "mother":["Mother at the counter","兒","af_kore","My son has been counting the jars since we got here.",
       "How many has he counted?", "Seventeen so far. He keeps counting the tall blue one twice.",
       "Which shop is this?", "Doctor Zhao’s. Look up at the four characters beneath the eaves.",
       "He’s starting another count. Don’t give him any hints!"],
-    "aunt":["Aunt at the counter","紙","local","I fold the paper for my sister while she keeps an eye on the little one.",
+    "aunt":["Aunt at the counter","紙","bf_isabella","I fold the paper for my sister while she keeps an eye on the little one.",
       "What are you folding?", "A packet. Turn the corners in and even a grain of powder stays put.",
       "Did you walk far?", "From the other side of the gate. He wanted to stop for every camel.",
       "One last fold and we can go home."],

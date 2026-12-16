@@ -1,3 +1,5 @@
+import {teaStall} from './tea.js';
+
 // Game units per metre are shared with the Blender camera and object library.
 const tau=2*Math.PI;
 
@@ -134,12 +136,12 @@ function tavern(place,trees,bank) {
   // Lantern ropes fixed to the projecting upper eaves and the galleries.
   for(const x of [4193,4476,4759]) place('lanterns',x,334,0,1.23,bank+400);
   for(const x of [4156,4796]) place('lanterns',x,333,0,.81,bank+183);
-  for(const [x,z,a,k] of [[4056,245,-.25,.92],[4780,294,.1,1],
+  for(const [x,z,a,k] of [teaStall.table,[4780,294,.1,1],
       [3854,255,3.32,.72],[3624,-361,-.3,1],[3410,-513,-.6,1],[5440,203,-.2,.84]]) {
     place('teatable',x,z,a,k);
   }
   for(const [x,z,a] of [[4310,315,.1],[4986,-418,.11],[5536,229,.6],[3918,309,.9]]) place('hampers',x,z,a,.84);
-  for(const [x,z,k] of [[4109,285,1.28],[4846,329,1.22],[4990,-472,1.36],[5478,259,1.25]]) {
+  for(const [x,z,k] of [teaStall.parasol,[4846,329,1.22],[4990,-472,1.36],[5478,259,1.25]]) {
     place('parasol',x,z,.5,k);
   }
   for(const [x,z,a,k] of [[2904,861,.08,1.06],[4232,1276,-.13,1],[4770,1232,.12,1.09],

@@ -72,6 +72,16 @@ try {
   const click=selector=>mobile?page.tap(selector):page.click(selector);
   await page.goto(base+'/world.html?scene=gate&shot&meet');
   await page.waitForFunction(()=>window.__world?.ready);
+  async function choose(character) {
+    const before=await page.evaluate(()=>[__world.info().scene,__world.state.vehicle]);
+    await click('#character-open');
+    await page.waitForSelector('#characters canvas[data-ready]');
+    await click('[data-character="'+character+'"]');
+    assert.deepEqual(await page.evaluate(()=>[__world.info().scene,__world.state.vehicle]),before);
+    assert.equal(await page.evaluate(()=>__world.info().character),character);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('qm-character')),character);
+  }
+  await choose('female');
   const steps=(n,keys=[])=>page.evaluate(({n,keys})=>{
     const w=__world;
     for(let i=0;i<n;i++) w.tick(1/30,w.clock+=1/30,keys,i===n-1);
@@ -85,6 +95,9 @@ try {
     await page.waitForFunction(k=>__world.state?.vehicle===k,kind,{timeout:30000});
     await page.evaluate(()=>{__world.manual=true;__world.clock=0});
     const start=await steps(30);
+    assert.equal(await page.evaluate(()=>__world.info().character),'female');
+    await choose('male');await steps(1);
+    await choose('female');await steps(1);
     if(kind==='horse') {
       if(mobile) await click('#horse-run'); else await page.keyboard.press('r');
       assert.equal(await page.getAttribute('#horse-run','aria-pressed'),'true');

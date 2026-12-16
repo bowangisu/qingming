@@ -24,12 +24,12 @@ export function footprint(points,pad) {
 
 // Circles along the long axis approximate a mount or wagon. Only nearby
 // bodies on this level matter. Keep the bridge deck separate from its boats.
-export function nearbyBodies(actors,porter,height) {
+export function nearbyBodies(actors,porter,height,range=350) {
   const bodies=[];
   for(const a of actors) {
     if(a.alpha<.28) continue;
     const [x,y,z]=a.pos;
-    if(Math.abs(x-porter.x)>350 || Math.abs(z-porter.z)>350 ||
+    if(Math.abs(x-porter.x)>range || Math.abs(z-porter.z)>range ||
        Math.abs(y-porter.y)>height*.78) continue;
     function add(offset,r) {
       const radius=r*a.scale+height*.19;
@@ -37,7 +37,7 @@ export function nearbyBodies(actors,porter,height) {
     }
     if(a.pedestrian || a.key==='seated') add(0,19);
     else if(a.mount) for(const d of [-43,0,43]) add(d,25);
-    else if(['festival','sedan','baskets','logs','basket-handcart','cart','ox-wagon'].includes(a.key))
+    else if(['festival','sedan','baskets','logs','basket-handcart','covered-handcart','cart','ox-wagon'].includes(a.key))
       for(const d of [-57,0,57]) add(d,36);
   }
   return bodies;
@@ -45,7 +45,7 @@ export function nearbyBodies(actors,porter,height) {
 
 // Project motion onto contact tangents, then try the two axes for wall
 // sliding. Short steps prevent tunnelling even during a long sprint frame.
-export function walk(body,dx,dz,bodies,ground) {
+export function walk(body,dx,dz,bodies,ground,bounded=false) {
   const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/4));
   function attempt(x,z) {
     const y=ground(x,z);
@@ -68,6 +68,12 @@ export function walk(body,dx,dz,bodies,ground) {
       if(d<.001) continue;
       const push=Math.min(4,b.radius-d);
       u+=push*a/d;v+=push*c/d;
+    }
+    // Several people can contact a basket at once. Keep the tangent
+    // direction without adding all of their pushes to the walking speed.
+    if(bounded) {
+      const maxStep=Math.hypot(dx,dz)/n,step=Math.hypot(u,v);
+      if(step>maxStep) { u*=maxStep/step;v*=maxStep/step; }
     }
     if(!attempt(x+u,z+v) && !attempt(x+u,z)) attempt(x,z+v);
   }

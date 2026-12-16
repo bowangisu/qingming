@@ -100,6 +100,17 @@ export async function paintedRegion(index,x,y,w,h,width=960) {
 export function comparison(getItems,capture,stop) {
   const panel=$('comparison'),select=$('subject'),message=$('compare-note'),scan=$('scan'),model=$('model');
   let items=[],index,serial=0,picking=false;
+  const wipe=$('wipe'),split=$('split'),pair=panel.querySelector('.pair');
+  function slide(on) {
+    pair.classList.toggle('sliding',on);
+    wipe.setAttribute('aria-pressed',String(on));
+    wipe.textContent=on?'Side by side':'Slide to compare';
+    split.hidden=!on;
+    pair.style.setProperty('--split',split.value+'%');
+  }
+  wipe.onclick=()=>slide(split.hidden);
+  split.oninput=()=>pair.style.setProperty('--split',split.value+'%');
+  panel.addEventListener('close',()=>{serial++;slide(false)});
   function pick(active) {
     picking=active;
     $('pick-hint').textContent='Tap a person, boat or building · Cancel';
@@ -109,18 +120,24 @@ export function comparison(getItems,capture,stop) {
   async function show() {
     const item=items[select.selectedIndex],id=++serial;
     if(!item) return;
+    wipe.hidden=!item.survey;
+    if(wipe.hidden) slide(false);
     const zoom=Number($('magnify').value);
     message.textContent='Loading the painted detail…';
     scan.style.opacity=0;
-    capture(item,model,zoom);
     try {
+      await capture(item,model,zoom,()=>serial===id);
+      if(serial!==id) return;
       index??=await tileIndex();
-      const detail=await original(index,item.box,model.width/model.height,zoom);
+      const [x,y]=item.box;
+      const width=item.size/zoom;
+      const detail=item.survey ? await paintedRegion(index,x+(item.size-width)/2,y+(item.size-width)*.4,width,width*.8)
+        : await original(index,item.box,model.width/model.height,zoom);
       if(serial!==id) return;
       scan.getContext('2d').drawImage(detail,0,0);
       scan.style.opacity=1;
       const cm=(38414-(item.box[0]+item.box[2])/2)*528.7/38414;
-      message.textContent=cm.toFixed(1)+' cm from the right edge · The 3D view interprets scale, colour and hidden surfaces.';
+      message.textContent=item.survey?'Same scroll coordinates · '+Math.round(x+(item.size-width)/2)+'–'+Math.round(x+(item.size+width)/2)+' px · Depth and hidden walls are inferred.':cm.toFixed(1)+' cm from the right edge · The 3D view interprets scale, colour and hidden surfaces.';
     } catch {
       if(serial===id) message.textContent='Could not load the original. Select another detail or try again.';
     }
@@ -164,6 +181,7 @@ export function comparison(getItems,capture,stop) {
     if(!picking) return false;
     let best,score=Infinity;
     for(const item of items) {
+      if(item.survey) continue;
       const [u,v,r]=project(item);
       if(r<=0) continue;
       const d=Math.hypot(u-x,v-y);

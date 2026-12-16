@@ -23,7 +23,7 @@ export function dialogue(onChange) {
     for(const button of languages) {
       button.setAttribute('aria-pressed',String(button.dataset.language===language));
     }
-    const translation=language==='zh' && line && mandarin[line.role]?.[line.key];
+    const translation=language==='zh' && line && (line.translation || mandarin[line.role]?.[line.key]);
     caption.textContent=translation || '';
     caption.hidden=!translation;
   }
@@ -58,11 +58,11 @@ export function dialogue(onChange) {
     if(!enabled || document.hidden) return;
     const id=request;
     try {
-      if(!line?.key) throw Error('No voice line');
+      if(!line?.key && !line?.translation) throw Error('No voice line');
       // Extra country residents use an installed voice. Keep the same
       // caption, mute, stop, language and replay controls as recorded clips.
-      if(cast[line.role]==='local') {
-        const voice=new SpeechSynthesisUtterance(language==='zh'?mandarin[line.role][line.key]:line.text);
+      if(line.translation || cast[line.role]==='local') {
+        const voice=new SpeechSynthesisUtterance(language==='zh'?(line.translation||mandarin[line.role][line.key]):line.text);
         voice.lang=language==='zh'?'zh-CN':'en-US';
         const voices=speechSynthesis.getVoices().filter(v=>v.localService && v.lang.replace('_','-')===voice.lang);
         const preferred=language==='zh'?/Tingting|Meijia|Xiaoxiao|Flo/i:/Samantha|Victoria|Karen|Zira|Flo/i;
@@ -138,9 +138,9 @@ export function dialogue(onChange) {
   show();
   return {
     stop,
-    say(role,lines,text) {
+    say(role,lines,text,translation) {
       const key=Object.keys(lines).find(k=>lines[k]===text);
-      line={role,key,text};
+      line={role,key,text,translation};
       showLanguage();
       play();
     },

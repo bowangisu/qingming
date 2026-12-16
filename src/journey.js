@@ -1,6 +1,6 @@
 import {places,names,residents,roles,tales,journal} from './stories.js';
 import {brushCase} from './quest.js';
-import {lanes} from './routes.js';
+import {lanes,detour} from './routes.js';
 
 const get=id=>document.getElementById(id);
 const distance=(p,q)=>Math.hypot(p.x-q[0],p.z-q[1]);
@@ -10,20 +10,23 @@ export function journey(porter,cam,ground,cross,stop,face) {
   let save={coins:2,steps:[0,0],branch:[false,false],visits:[],stage:'idle',tasted:false};
   try { Object.assign(save,JSON.parse(sessionStorage.getItem(key))); } catch {}
   const persist=()=>{try {sessionStorage.setItem(key,JSON.stringify(save));}catch{}};
-  let index,road,contact,bodyHeight,destination=null,queue=[],returnSide=null,heading=null,following=false;
+  let index,road,contact,city,bodyHeight,destination=null,queue=[],returnSide=null,heading=null,following=false;
   const quest=brushCase(save,persist,()=>index,to=>go(to,true,true),()=>{stop();cancel()});
   const signs=[get('back-road'),get('onward')];
   const log=journal(save,(i,done)=>{
     persist();
     get('receipt').textContent=done?tales[i].title+' · Complete · +'+(i?1:2)+' coins':'Next · '+log.current(i)[1]+' at '+names[log.current(i)[0]];
   });
+  let anchor,delay=0;
   function cancel(keepSpeaker=false) {
+    anchor=null;delay=0;
     queue=[]; destination=null; if(!keepSpeaker) heading=null; following=false;
     status.hidden=true;
   }
   function plan() {
     const local=destination===index;
-    const target=local ? following ? road.beside(contact,bodyHeight) : road.home : road.ends[Number(destination>index)];
+    const stop=city?.find(p=>p.id===places[destination]);
+    const target=stop ? following ? road.beside(stop.contact,bodyHeight) : stop.home : local ? following ? road.beside(contact,bodyHeight) : road.home : road.ends[Number(destination>index)];
     queue=road.path([porter.x,porter.z],target);
     status.textContent='Walking to '+(following?roles[destination]:names[destination])+'  ·  Stop';
     status.hidden=false;
@@ -36,7 +39,7 @@ export function journey(porter,cam,ground,cross,stop,face) {
     cam.pTarget=1; cam.held=false; cam.focus=null; cam.dist=Math.min(cam.dist,820);
     // A player entering the story halfway along the scroll can reach the
     // first witness without retracing several unrelated districts.
-    if(resume && Math.abs(to-index)>1) cross(places[to],Number(to<index));
+    if(resume && !city?.some(p=>p.id===places[to]) && Math.abs(to-index)>1) cross(places[to],Number(to<index));
     else plan();
   }
   function drawBook() {
@@ -76,17 +79,27 @@ export function journey(porter,cam,ground,cross,stop,face) {
   status.onclick=()=>{cancel();stop()};
   signs.forEach((b,i)=>b.onclick=()=>go(index+i*2-1));
   return {
-    save,persist,cancel,log,quest,follow:to=>go(to,true),
+    save,persist,cancel,log,quest,walkTo:id=>{if(places.includes(id)) go(places.indexOf(id))},follow:to=>go(to,true),
     get index(){return index},
     get moving(){return destination!==null},
     get preferred(){return heading},
-    get home(){return road.home},
+    get home(){return city?.find(p=>p.id===places[index])?.home || road.home},
     get ends(){return road.ends},
     get path(){return queue},
-    setup(id,position,height,side) {
+    enter(id) {
+      const here=city.find(p=>p.id===id);
+      index=places.indexOf(id);contact=here.contact;
+      if(!save.visits.includes(index)) save.visits.push(index);
+      persist();quest.refresh();
+      get('journey-count').textContent=(index+1)+' / 7';
+      signs.forEach((b,i)=>{b.hidden=true;b.textContent='↗ '+(names[index+i*2-1]||'')});
+    },
+    setup(id,position,height,side,locations) {
+      city=locations;
       index=places.indexOf(id);
       contact=position; bodyHeight=height;
-      road=lanes(index,[porter.x,porter.z],ground);
+      road=lanes(index,[porter.x,porter.z],ground,!!city);
+
       returnSide=side;
       if(side!=null) {
         const [x,z]=road.ends[side];
@@ -107,7 +120,7 @@ export function journey(porter,cam,ground,cross,stop,face) {
     project(view,show) {
       signs.forEach((b,i)=>{
         const pt=road.ends[i];
-        if(!show || !pt || returnSide===i || distance(porter,pt)>1150) { b.hidden=true; return; }
+        if(city || !show || !pt || returnSide===i || distance(porter,pt)>1150) { b.hidden=true; return; }
         const [x,z]=pt,y=ground(x,z)+105,m=view.vp;
         const w=m[3]*x+m[7]*y+m[11]*z+m[15];
         const u=(.5+.5*(m[0]*x+m[4]*y+m[8]*z+m[12])/w)*innerWidth;
@@ -116,11 +129,11 @@ export function journey(porter,cam,ground,cross,stop,face) {
         if(!b.hidden) b.style.transform='translate('+u+'px,'+v+'px) translate(-50%,-50%)';
       });
     },
-    steer(dt,manual) {
+    steer(dt,manual,bodies) {
       if(manual) cancel();
       if(returnSide!=null && distance(porter,road.ends[returnSide])>112) returnSide=null;
       for(const [i,p] of road.ends.entries()) {
-        if(!p || returnSide===i || distance(porter,p)>52) continue;
+        if(city || !p || returnSide===i || distance(porter,p)>52) continue;
         const dir=i*2-1;
         if(destination!==null && Math.sign(destination-index)!==dir) continue;
         queue=[]; status.hidden=true;
@@ -129,6 +142,14 @@ export function journey(porter,cam,ground,cross,stop,face) {
       }
       if(destination===null) return null;
       while(queue.length && distance(porter,queue[0])<1) queue.shift();
+      if(city && queue.length) {
+        if(!anchor || distance(porter,anchor)>24) { anchor=[porter.x,porter.z];delay=0; }
+        else if((delay+=dt)>.52) {
+          if(queue.length===1 && distance(porter,queue[0])<32) queue.shift();
+          else detour(porter,queue,bodies,ground);
+          delay=0;
+        }
+      }
       if(!queue.length) {
         const meet=following;
         cancel();

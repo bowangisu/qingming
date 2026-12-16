@@ -8,9 +8,12 @@
 // painted bridge, stretched between its curves; the porter and the crowd walk in world space. The scene
 // opens as the painting, flat, and lifts into 3D.
 
+import { bindAtlas } from './atlas.js';
 import { dressModel, frameBridge, gateStair, plankSteps, timberFrame, shopWalls, wallPlan } from './construction.js';
 import { buildGrainBoat } from './grain-boat.js';
 import { animalSkinning, poseAnimal, contacts } from './animals.js';
+import { parked, trips, channel, drive, team, riderHeading } from './transport.js';
+import { rowingShader } from './skiff.js';
 import { buildStreet, companions, women } from './street.js';
 import { footprint, nearbyBodies, walk, shoulderTurn } from './collision.js';
 import { renderQuality } from './quality.js';
@@ -21,12 +24,14 @@ import { catalogue,comparison } from './compare.js';
 import { journey } from './journey.js';
 import { names,residents,places } from './stories.js';
 import { seller } from './tea.js';
-import { conversations } from './conversations.js';
-import { landscape, earthShader } from './landscape.js';
+import { districtFleet, distanceTo, launch, freeWater } from './fleet.js';
+import { conversations, voice } from './conversations.js';
+import { landscape, earthShader, roads } from './landscape.js';
 import { materials } from './materials.js';
 import { advance, begin, newMotion, stepDistance, swingLoads, turn } from './porter.js';
 import { stridePose, skinning, poseUniforms } from './skeleton.js';
 import { dialogue } from './dialogue.js';
+import { isCity, cityIds, laneZ, giveWay, cityTextures, cityStream, districtAt, joinCity, fitLandmarks, alignedViews, surveyView } from './city.js';
 import { music } from './music.js';
 
 const params = new URLSearchParams(location.search);
@@ -41,6 +46,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => t * t * t * (t * (t * 6 - 15) + 10);
 const rad = d => d * Math.PI / 180;
 const $ = s => document.querySelector(s);
+const connected=!PAINTED && !params.has('district');
 let SCENE = /^[a-z]{1,20}$/.test(params.get('scene') || '') ? params.get('scene') : 'bridge';
 
 
@@ -61,6 +67,7 @@ uniform float uLineW;
 out vec3 vPos; out vec2 vUV; out vec3 vNrm; out float vPaintDepth;
 ${skinning}
 ${animalSkinning}
+${rowingShader}
 ${windShader}
 void main() {
   vec3 local = aPos, normal=aNrm;
@@ -104,6 +111,13 @@ void main() {
       }
       float extent = smoothstep(170.,750.,local.y);
       local.xz += extent * vec2(14.,6.) * breeze(local.xz+uModel[3].xz)*(1.+.37*sin(local.y*.028-uWind*2.8));
+    } else if (uMode==16 && joint==16.) {
+      // Pivot the steering sweep at the pilot's grip.
+      vec2 d=local.xz-vec2(34.,27.);
+      float a=uPose.x-.21*uPose.z;
+      local.xz=vec2(34.,27.)+mat2(cos(a),sin(a),-sin(a),cos(a))*d;
+    } else if (uMode==16 && (joint==14. || joint==15.)) {
+      local=rowStroke(local,joint,side);
     } else if (uMode==16 && joint>=8. && joint<=13.) {
       local=animalPose(local,joint,side);
       if (aSurface.z>5.5) vPigment*=mix(vec3(.73,.69,.66),vec3(1.13,1.10,1.05),uPose.w);
@@ -172,6 +186,7 @@ uniform bool uReflection;
 uniform vec4 uFog;        // distance fog start, end; fade round the scene's centre, start, end
 uniform vec2 uCenter;
 uniform float uTime, uAlpha, uShade;
+uniform vec4 uSkiff;
 uniform vec4 uHull; // bow and longitudinal axis in the water plane
 uniform vec4 uColor;
 uniform sampler2D uRefl;  // the scene mirrored in the water's plane, at half size
@@ -200,7 +215,17 @@ ${riverShader}
 uniform float uSurge;
 vec2 painted(vec3 p) { return vec2(p.x + uMap.x * p.z, uMap.z - uMap.y * p.z - p.y); }
 vec2 inRegion(vec2 q) { return (q - uRegion.xy) / (uRegion.zw - uRegion.xy); }
-vec3 paintAt(vec2 uv) {             // both halves sampled, so mip levels stay right across the seam
+uniform vec4 uStrips;
+vec3 paintAt(vec2 uv) {
+  if(uRegion.z>38000.) {
+    float u=clamp(uv.x,0.,.999999)*38414./2048.;
+    int tile=int(floor(u)), slot=tile%4;
+    vec2 local=vec2(fract(u),uv.y);
+    vec2 coord=(vec2(slot%2,slot/2)+clamp(local,.0004,.9996))*.5;
+    vec3 detail=textureGrad(uPaint2,coord,dFdx(vec2(u,uv.y))*.5,dFdy(vec2(u,uv.y))*.5).rgb;
+    return mix(texture(uPaint,uv).rgb,detail,float(uStrips[slot]==float(tile)));
+  }
+             // both halves sampled, so mip levels stay right across the seam
   vec2 a = vec2(uv.x * 2., uv.y), b = vec2(uv.x * 2. - 1., uv.y);
   return mix(texture(uPaint, a).rgb, texture(uPaint2, b).rgb, step(.5, uv.x));
 }
@@ -436,6 +461,21 @@ void main() {
         vec4 r = texture(uRefl, su);
         col = mix(col, mix(col, r.rgb / max(r.a, 1e-3), .75), r.a * uReflK);
       }
+      // Moving V and paired eddies from the skiff's two blades.
+      if(dot(uSkiff.zw,uSkiff.zw)>.0001) {
+        vec2 d=vPos.xz-uSkiff.xy;
+        float speed=length(uSkiff.zw);
+        vec2 axis=uSkiff.zw/speed;
+        float trail=88.-dot(d,axis),side=abs(dot(d,vec2(-axis.y,axis.x)));
+        if(trail>0. && trail<490. && side<225.) {
+          float r=side-16.-trail*.34;
+          float crest=sin(r*.42+uTime*3.+n*11.);
+          float eddy=length(vec2(trail-125.,side-100.));
+          float wash=(1.-smoothstep(10.,42.,abs(r)))*smoothstep(.39,.99,crest)
+            + (1.-smoothstep(6.,46.,eddy))*smoothstep(.4,1.,sin(.51*eddy-uTime*8.+n*3.));
+          col=mix(col,vec3(1.,.92,.73),.65*speed*wash*(1.-smoothstep(86.,490.,trail)));
+        }
+      }
       // Short bands of broken wash follow the moving waterline.
       if (uHull.z != 0.) {
         col=mix(col,boatWake(col,vPos.xz,uSurge),uDay);
@@ -646,7 +686,10 @@ function createGL(canvas) {
   function texture(bmp, { mip = true, repeat = false, nearest = false } = {}) {
     const t = own('Texture',gl.createTexture()), wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+    if(bmp.pieces) {
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,bmp.width,bmp.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      for(const p of bmp.pieces) gl.texSubImage2D(gl.TEXTURE_2D,0,p.x,0,gl.RGBA,gl.UNSIGNED_BYTE,p.bitmap);
+    } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
     if (nearest) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -721,7 +764,7 @@ function createGL(canvas) {
   let movingPass;
   // Static orthographic shadow projections with height as the depth axis.
   function bakeSun(meshes, [cx, cz], radius, instances=[]) {
-    const size = 2048;
+    const size = S.city && !quality.light && gl.getParameter(gl.MAX_TEXTURE_SIZE)>=4096 ? 4096 : 2048;
     function projection(dx,dz) {
       return new Float32Array([
         1/radius, 0, 0, 0, -dx/radius, -dz/radius, -1/800, 0,
@@ -766,28 +809,48 @@ function createGL(canvas) {
         gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0);
       }
       for(const item of instances) {
+        if(S.city && Math.abs(item.center[0]-cx)>radius+900) continue;
         gl.uniformMatrix4fv(model,false,item.model);
         gl.bindVertexArray(item.mesh.vao);
         gl.drawElements(gl.TRIANGLES,item.mesh.n,gl.UNSIGNED_INT,0);
       }
       gl.uniformMatrix4fv(model,false,I4);
     };
-    cast(vp);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb);
-    // Four sky directions share one atlas and are only drawn at startup.
+    // Keep shadow resolution local to the camera as we walk along the
+    // scroll. Reuse the same textures at each new origin.
     const atlas = depthTarget(gl.TEXTURE11,DAYLIGHT ? size : 1);
-    if (DAYLIGHT) {
-      for (const [i,dir] of [[1,0],[-1,0],[0,1],[0,-1]].entries()) {
-        gl.viewport(i%2*size/2,Math.floor(i/2)*size/2,size/2,size/2);
-        cast(projection(...dir));
+    function bakeWindow() {
+      gl.uniform1i(loc('uMode'),0);
+      gl.uniformMatrix4fv(model,false,I4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+      gl.viewport(0,0,size,size);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      cast(vp);
+      if(DAYLIGHT) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,atlas);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        for (const [i,dir] of [[1,0],[-1,0],[0,1],[0,-1]].entries()) {
+          gl.viewport(i%2*size/2,Math.floor(i/2)*size/2,size/2,size/2);
+          cast(projection(...dir));
+        }
+        gl.uniformMatrix4fv(lightVP,false,vp);
       }
-      gl.uniformMatrix4fv(lightVP,false,vp);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.deleteFramebuffer(atlas);
+    bakeWindow();
     const resolution = PAINTED ? 1 : 1024;
     const moving = depthTarget(gl.TEXTURE10,resolution);
     gl.uniform1i(loc('uMode'),16);
-    movingPass = actors => {
+    movingPass = (actors,target) => {
+      if(S.city && (Math.abs(target[0]-cx)>1700 || Math.abs(target[2]-cz)>1700)) {
+        cx=target[0];cz=target[2];
+        vp.set(projection(...slope));
+        gl.uniformMatrix4fv(U.uSunVP,false,vp);
+        gl.uniform3f(U.uSkyMap,cx,cz,1/radius);
+        gl.useProgram(pass);
+        bakeWindow();
+        gl.uniform1i(loc('uMode'),16);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER,moving);
       gl.viewport(0,0,resolution,resolution);
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -839,7 +902,7 @@ function createGL(canvas) {
     draw(quadMesh, { mode: 4, ...o });
   }
   resources.clear(); // quadMesh belongs to the whole session
-  return { release, gl, U, setRig, texture, mesh, update, bakeSun, movingSun: actors => movingPass(actors), draw, quad, batch, lines, target };
+  return { release, gl, U, setRig, texture, mesh, update, bakeSun, movingSun: (actors,target) => movingPass(actors,target), draw, quad, batch, lines, target };
 }
 
 // ------------------------------------------------------------------------------------------------------ matrices
@@ -903,10 +966,11 @@ function buildWorld(studies) {
   const southLand = [[X0, -far], [X1, -far], ...south.slice().reverse()];
   const northLand = [[X1, 2000 + far], [X0, 2000 + far], ...north.slice().reverse()];
   const water = G.mesh(flat(all, 0), [0, 1, 2, 0, 2, 3]);
-  const banks = [southLand, northLand].map(p => G.mesh(flat(p, B), triangulate(p)));
+  const banks = (S.city?.terrain.banks||[southLand, northLand]).map(p => G.mesh(flat(p, B), triangulate(p)));
   // the revetments: from the water up to the bank, facing the river
   const wv = [], wi = [];
-  for (const edge of [south, north]) {
+  const edges=S.city?.terrain.edges||[south,north];
+  for (const edge of edges) {
     let run = 0;
     for (let i = 0; i + 1 < edge.length; i++) {
       const [x0, z0] = edge[i], [x1, z1] = edge[i + 1], l = Math.hypot(x1 - x0, z1 - z0), n = [-(z1 - z0) / l, 0, (x1 - x0) / l];
@@ -915,7 +979,7 @@ function buildWorld(studies) {
       wi.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); run += l;
     }
   }
-  return { water, banks, edges:[south,north], walls: G.mesh(wv, wi), ...buildStanding(studies) };
+  return { water, banks, edges, walls: G.mesh(wv, wi), ...buildStanding(studies) };
 }
 // what stands on the ground: the bridge, boats, buildings and stalls, their shadows, and the painting laid flat
 function buildStanding(studies) {
@@ -934,7 +998,7 @@ function buildStanding(studies) {
   const dressed = (S.models || []).map(m => {
     // Retain the surveyed footprints, route data and comparison subjects.
     // Only suppress an old mesh once its replacement has loaded.
-    if((studies.has('prop/parasol') && m.foot?.kind==='disc' && ['tavern','end'].includes(SCENE)) ||
+    if((studies.has('prop/parasol') && m.foot?.kind==='disc' && ['tavern','end'].includes(m.district??SCENE)) ||
        (m.id==='plank-bridge' && studies.has('prop/piles')) ||
        (m.id==='cottage' && studies.has('prop/cottage')) ||
        (m.id==='well' && studies.has('prop/wellhead'))) {
@@ -1193,7 +1257,7 @@ function boatModel(t, b = world.boat, R = S.boat?.rock || ROCK, phase = 0) {
 // onto the banks at either end, or along a street. A lane gives the point s along it and w across it (0..1 of its
 // width), and which way it runs there
 const crowd = [];
-function setupLanes() {
+function setupLanes(S) {
   if (!S.crowd.lanes) {
     if (!world.bridge) return [];
     const sh = world.bridge.sh;
@@ -1209,53 +1273,56 @@ function setupLanes() {
     } };
   });
 }
-function setupCrowd() {
-  const people = S.crowd.people, lanes = setupLanes(), rnd = mulberry(11), n = lanes.length ? S.crowd.n ?? 11 : 0;
+function setupCrowd(S,district) {
+  const people = S.crowd.people, lanes = setupLanes(S), rnd = mulberry(11), n = lanes.length ? S.crowd.n ?? 11 : 0;
   const total = lanes.reduce((m, l) => m + l.L + 2 * l.ext, 0);
   for (let i = 0; i < n; i++) {
     // spread along all the lanes end to end, so a longer lane has more of them
     let at = (i + rnd() * .6) / n * total, lane = lanes[0];
     for (const l of lanes) { lane = l; if (at <= l.L + 2 * l.ext) break; at -= l.L + 2 * l.ext; }
-    crowd.push({ npc:'passer-'+i, fig: people[i % people.length], lane, s: at - lane.ext, w: lerp(.18, .82, rnd()), v: (14 + rnd() * 12) * (rnd() < .5 ? -1 : 1),
+    crowd.push({ district,variant:i%people.length,npc:'passer-'+i, fig: people[i % people.length], lane, s: at - lane.ext, w: lerp(.18, .82, rnd()), v: (14 + rnd() * 12) * (rnd() < .5 ? -1 : 1),
       phase: rnd() * 10, h: S.crowd.height * (.9 + rnd() * .16) });
   }
 }
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function stepCrowd(dt) {
-  const deck=world.street && porterOnBridge();
+  const mounted=riding() && vehicle.kind==='horse';
+  const deck=world.street && porterOnBridge(mounted);
+  const lookAhead=mounted ? 265 : 155;
   for (const p of crowd) {
-    if (REDUCED || chat?.paused(p.npc)) continue;
+    if (REDUCED || (p.district===SCENE && chat?.paused(p.npc))) continue;
     // keep a step's distance from the porter when he is in the way
     const L = p.lane, lo = -L.ext - 40, hi = L.L + L.ext + 40, q = L.at(p.s, p.w), b = L.dir(p.s);
     const dx = P0.x - q[0], dz = P0.z - q[2], ahead = (dx * b[0] + dz * b[1]) * Math.sign(p.v), side = Math.abs(dx * b[1] - dz * b[0]);
-    const near = ahead > 0 && ahead < 34 && side < 40 && Math.abs(P0.y - q[1]) < 30;
+    const near = ahead > 0 && ahead < (mounted?114:34) && side < (mounted?70:40) && Math.abs(P0.y - q[1]) < 30;
     // On the narrow bridge choose a passing side before reaching the
     // baskets. Keep that side until both people have cleared each other.
-    if (world.street && world.bridge) {
+    const crossing=world.bridge && p.district==='bridge';
+    if (world.street && crossing) {
       let shift=0;
-      if(deck && Math.abs(ahead)<168) {
+      if(deck && Math.abs(ahead)<lookAhead+13) {
         const lane=p.w*L.W, room=S.walker.height*1.02;
         const left=deck.off-room, right=deck.off+room;
         p.side ??= left<RAIL+6 || (right<L.W-RAIL-6 && lane>deck.off) ? 1 : -1;
         const pass=clamp(deck.off+p.side*room,RAIL+6,L.W-RAIL-6);
-        shift=p.side*Math.max(0,p.side*(pass-lane))*(1-smooth(62,168,Math.abs(ahead)));
+        shift=p.side*Math.max(0,p.side*(pass-lane))*(1-smooth(mounted?120:62,lookAhead+13,Math.abs(ahead)));
       } else p.side=null;
       p.shift=lerp(p.shift||0,shift,1-Math.exp(-dt*7));
     }
-    if(world.street && !world.bridge) {
+    if(world.street && !crossing) {
       const lane=(p.w-.5)*L.W;
       let shift=0;
-      if(Math.abs(ahead)<155 && Math.abs(P0.y-q[1])<30) {
+      if(Math.abs(ahead)<lookAhead && Math.abs(P0.y-q[1])<30) {
         const offset=lane+(dx*b[1]-dz*b[0]);
         p.side??=lane<offset ? -1 : 1;
         const target=offset+p.side*S.walker.height*.92;
         const next=clamp(target,-L.W*.5,L.W*.5);
         const [x,,z]=L.at(p.s,.5+next/L.W);
-        if(ground(x,z)!==null) shift=(next-lane)*(1-smooth(45,155,Math.abs(ahead)));
+        if(ground(x,z)!==null) shift=(next-lane)*(1-smooth(mounted?120:45,lookAhead,Math.abs(ahead)));
       } else p.side=null;
       p.shift=lerp(p.shift||0,shift,1-Math.exp(-dt*6));
     }
-    const v = near && !deck && Math.abs((p.shift||0)-dx*b[1]+dz*b[0])<40 ? 0 : p.v;
+    const v = near && !deck && Math.abs((p.shift||0)-dx*b[1]+dz*b[0])<(mounted?70:40) ? 0 : p.v;
     p.s += v * dt; p.phase += Math.abs(v) * dt / 22;
     if (p.s > hi) p.s = lo; if (p.s < lo) p.s = hi;
   }
@@ -1272,7 +1339,7 @@ function setupWalks() {
   for (const L of W.loops) {
     const loop = { ...L, d: worldDir(L.dir) };
     for (const w of L.who) {
-      if (w.standee) { const i = (S.trees || []).findIndex(T => T.id === w.standee); if (i >= 0) walking.trees.set(i, loop); }
+      if (w.standee) { const i = (S.trees || []).findIndex(T => T.id === w.standee && T.district===L.district); if (i >= 0) walking.trees.set(i, loop); }
       else { const i = idx.findIndex(([g, k]) => g === w.group && k === w.i); if (i >= 0) walking.people.set(i, loop); }
     }
   }
@@ -1302,10 +1369,15 @@ function haulNow(t, e) {
 // across it as each is painted above the rail, or on a bank at their painted feet. Each idles a little.
 function peopleQuads(view, t, e) {
   const sh = world.bridge?.sh, A = S.sprites, out = [], right = view.bb, hl = haulNow(t, e);
-  const deck=world.street && porterOnBridge();
+  if(S.city && !portraitItem && Math.abs(P0.x-19400)>5500) return out;
+  const deck=world.street && porterOnBridge(riding() && vehicle.kind==='horse');
   for (const [i, p] of (S.people || []).entries()) {
     const [x0, y0, x1, y1] = A.rects[p.sprite], w = x1 - x0, h = y1 - y0;
     let pos = p.on === 'deck' ? sh.at(p.s, sh.W * p.w, sh.deck(p.s)) : p.p;
+    const lighter=fleet.get('loading-boat');
+    if(lighter?.detached && p.sprite.startsWith('boat-porters-') && !portraitItem) {
+      pos=xf(hullTransform(lighter),pos);
+    }
     // Leave the handrail observers in place. Spectators further out on
     // the deck take a short step back as the porter's yoke approaches.
     if(deck && p.on==='deck' && !REDUCED) {
@@ -1336,7 +1408,7 @@ function peopleQuads(view, t, e) {
         p.on==='deck' ? Math.atan2(sh.b[1],sh.b[0])+(i%2?1.3:-1.3) : i*2.4;
       const gait = loop && !REDUCED ? Math.sin(Math.PI*clock*loop.speed/22) : 0;
       const size = S.walker.height*(.81+(i%5)*.032);
-      const variant=women[SCENE]?.[p.sprite]??i%7;
+      const variant=women.bridge?.[p.sprite]??i%7;
       const actor = world.street.actor(variant,pos,size/100,angle,gait,0,alpha,haul ? .18+hl.pull*.13 : (lean+bob*.3)/size);
       actor.passing=loop && !REDUCED ? Math.cos(Math.PI*clock*loop.speed/22) : 0;
       out.push({...actor,h:size,i,npc:p.sprite});
@@ -1353,9 +1425,9 @@ function peopleQuads(view, t, e) {
 // world's X as painted instead of turning to face the camera
 function treeQuads(view, t, e) {
   const A = S.sprites, out = [], uvOf = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [x / A.size[0], y / A.size[1]]);
-  for(const {id,pos,key,angle} of world.street?.neighbors||[]) {
+  for(const {id,pos,key,angle,district} of world.street?.neighbors||[]) {
     const actor=world.street.actor(key,pos,S.walker.height*.01,angle,0);
-    actor.npc=id;
+    if(district===SCENE) actor.npc=id;
     out.push(actor);
     if(id==='mother') {
       const child=world.street.actor(17,[1263,S.bank,307],S.walker.height*.0056,1.63,0);
@@ -1364,6 +1436,7 @@ function treeQuads(view, t, e) {
     }
   }
   for (const [i, T] of (S.trees || []).entries()) {
+    if(S.city && !portraitItem && Math.abs(T.p[0]-P0.x)>3700 && !T.vehicleId) continue;
     const [x0, y0, x1, y1] = A.rects[T.sprite], h = y1 - y0, [ax, ay] = T.anchor;
     const sway = REDUCED ? 0 : T.sway * (Math.sin(t * .9 + i * 2) + .4 * Math.sin(t * 2.3 + i));
     let bob = REDUCED ? 0 : (T.bob || 0) * Math.max(0, Math.sin(t * (.8 + (i % 4) * .15) + i * 1.3));
@@ -1372,7 +1445,7 @@ function treeQuads(view, t, e) {
     const right = T.fixed ? [1, 0, 0] : view.bb;
     const loop = !world.street && T.wheel ? null : walking.trees.get(i);
     if (loop) {
-      const clock=chat?.time(T.id,t) ?? t;
+      const clock=T.district && T.district!==SCENE?t:chat?.time(T.id,t) ?? t;
       const carry=MORNING && SCENE==='grain' && T.id.startsWith('porter-') && !REDUCED;
       const W=carry ? wharfRoute(loop,clock,e) : walkNow(loop,clock,e);
       turnAngle=W.turn??0;
@@ -1384,6 +1457,15 @@ function treeQuads(view, t, e) {
       if (!figure) continue;
       const {key,scale,angle} = figure;
       const yaw = loop ? Math.atan2(loop.d[2],loop.d[0])+turnAngle : angle;
+      const ride=fleet.get(T.vehicleId||T.id);
+      const carrier=fleet.get('grain-boat');
+      if(T.id==='boatman' && carrier?.detached && !portraitItem) {
+        pos=[carrier.x+218*Math.cos(carrier.angle),72,carrier.z+218*Math.sin(carrier.angle)];
+      }
+      if(ride && !portraitItem) {
+        if(ride.detached) continue;
+        Object.assign(ride,{x:pos[0],z:pos[2],angle:yaw,alpha});
+      }
       const gait = loop ? Math.sin(Math.PI*walked/(22*scale)) : 0;
       if (key==='barge'||key==='grain') pos=[pos[0],pos[1]+bob,pos[2]];
       const actor = world.street.actor(key,pos,scale,yaw,gait,walked,alpha);
@@ -1393,8 +1475,9 @@ function treeQuads(view, t, e) {
         const shade=T.id==='black-donkey'?0:((i*7+3)%11+2)/13;
         poseAnimal(actor,walked/scale,loop && !REDUCED,shade);
       }
-      actor.source=T.id;
-      if(actor.pedestrian || key==='seated') actor.npc=T.id;
+      if(S.city && !portraitItem && Math.abs(P0.x-pos[0])>3550) continue;
+      actor.source=T.id;actor.district=T.district;
+      if((!T.district || SCENE===T.district) && (actor.pedestrian || key==='seated')) actor.npc=T.id;
       out.push(actor);
       const partner=world.street.cartTeam(actor,walked,loop && !REDUCED);
       if(partner) {
@@ -1403,8 +1486,8 @@ function treeQuads(view, t, e) {
         out.push(partner);
       }
       if (companions[T.id]) {
-        for (const dx of companions[T.id]) out.push({...world.street.actor(women[SCENE]?.[T.id+dx]??(i+Math.abs(dx))%7,
-          [pos[0]+dx,pos[1],pos[2]+Math.sign(dx)*21],scale,yaw+.5,gait,walked,alpha),npc:T.id+dx});
+        for (const dx of companions[T.id]) out.push({...world.street.actor(women[T.district||SCENE]?.[T.id+dx]??(i+Math.abs(dx))%7,
+          [pos[0]+dx,pos[1],pos[2]+Math.sign(dx)*21],scale,yaw+.5,gait,walked,alpha),npc:!T.district||T.district===SCENE?T.id+dx:null});
       }
       continue;
     }
@@ -1428,12 +1511,13 @@ function crowdQuads(view) {
   for (const p of crowd) {
     const F = p.fig, Ln = p.lane, pos = Ln.at(p.s, p.w+(p.shift||0)/Ln.W), b = Ln.dir(p.s);
     if (world.street) {
+      if(S.city && !portraitItem && Math.abs(pos[0]-P0.x)>3600) continue;
       const angle = Math.atan2(b[1]*p.v,b[0]*p.v);
       const edge = Math.min(p.s + Ln.ext + 40, Ln.L + Ln.ext + 40 - p.s);
-      const pedestrian=world.street.actor(women[SCENE]?.[p.npc]??S.crowd.people.indexOf(F)%7,pos,p.h/100,angle,
+      const pedestrian=world.street.actor(women[p.district]?.[p.npc]??p.variant%7,pos,p.h/100,angle,
         REDUCED?0:Math.sin(p.phase*Math.PI),0,clamp(edge/60,0,1));
       pedestrian.passing=REDUCED?0:Math.cos(p.phase*Math.PI);
-      pedestrian.npc=p.npc;
+      if(p.district===SCENE) pedestrian.npc=p.npc;
       out.push(pedestrian);
       continue;
     }
@@ -1527,6 +1611,16 @@ function setupGround() {
     if(item.deck) decks.push(item.deck);
   }
   walls=blockers.map(poly=>footprint(poly,S.walker.height*.17));
+  if(S.city) {
+    const bins=S.city.walls=new Map();
+    blockers.forEach((poly,i)=>{
+      const xs=poly.map(p=>p[0]);
+      for(let k=Math.floor((Math.min(...xs)-32)/256);k<=Math.floor((Math.max(...xs)+32)/256);k++){
+        if(!bins.has(k)) bins.set(k,[]);
+        bins.get(k).push(walls[i]);
+      }
+    });
+  }
   for (const D of S.decks || []) {
     const y = D.y ?? S.bank;
     decks.push({y, poly: D.points ?? D.poly.map(([u,v]) => groundAt(u,v,y))});
@@ -1538,6 +1632,12 @@ function setupGround() {
   else { const sh = world.bridge.sh, m = sh.at(sh.L / 2, sh.W / 2, 0); CENTRE = [m[0], m[2]]; }
 }
 // the height he would stand at here, or null where he cannot go
+function flooded(x,z) {
+  if(!S.city) return S.river && inPoly(x,z,S.river);
+  if(x<9650) return false;
+  if(x>=31920) return inPoly(x,z,S.city.terrain.edges[2]);
+  return inPoly(x,z,S.river);
+}
 function ground(x, z) {
   const stair = world.stair?.height(x, z);
   if (stair !== undefined) return stair;
@@ -1549,17 +1649,27 @@ function ground(x, z) {
     }
   }
   const deck = decks.find(d => inPoly(x, z, d.poly));    // a plank bridge: over the water, or up off the ground
-  if (S.river && inPoly(x, z, S.river) && !deck) return null;
+  if (!deck && flooded(x,z)) return null;
   if (Math.hypot(x - CENTRE[0], z - CENTRE[1]) > REACH) return null;
   const { a, s: sm, c } = S.map, R = S.region, u = x + a * z, v = c - sm * z - S.bank;
-  if (u < R[0] + 80 || u > R[2] - 80 || v < 60 || v > R[3] - 30) return null;
-  for (const blocked of walls) if (blocked(x,z)) return null;
+  if (u < R[0] + 80 || u > R[2] - 80 || v < (S.city?-175:60) || v > R[3] - 30) return null;
+  if(S.city && (u<875 || u>37520)) return null;
+  for (const blocked of S.city?(S.city.walls.get(Math.floor(x/256))||[]):walls) if (blocked(x,z)) return null;
   return deck ? deck.y : S.bank;
+}
+// Guides keep to the middle of the arch, leaving the two shoulder lanes
+// for the rail spectators. Manual steering still has the full deck.
+function routeGround(x,z) {
+  if(S.city && x>18000 && x<19200) {
+    const {s,off}=onBridge(x,z),sh=world.bridge.sh;
+    if(s>18 && s<sh.L-18 && off>=0 && off<=sh.W && Math.abs(off-sh.W/2)>48) return null;
+  }
+  return ground(x,z);
 }
 function porterAt() { return [P0.x, P0.y, P0.z]; }
 function placePorter(x, z) { const y = ground(x, z); if (y === null) return false; P0.x = x; P0.z = z; P0.y = y; return true; }
-function porterOnBridge() {          // his place along the bridge, if there is one and he is on it
-  if (!world.bridge) return null;
+function porterOnBridge(includeHorse=false) {          // his place along the bridge, if there is one and he is on it
+  if (!world.bridge || (riding() && !includeHorse)) return null;
   const sh = world.bridge.sh, b = onBridge(P0.x, P0.z);
   return b.s >= 0 && b.s <= sh.L && b.off >= 0 && b.off <= sh.W ? b : null;
 }
@@ -1606,7 +1716,7 @@ function stepPorter(dt, want) {
   P0.vx += ax; P0.vz += az;
   const dx = P0.vx * dt, dz = P0.vz * dt, x0 = P0.x, z0 = P0.z;
   // move, or slide along whatever is in the way
-  if (dt>0) walk(P0,dx,dz,bodies,ground);
+  if (dt>0) walk(P0,dx,dz,bodies,ground,trip?.moving);
   const moved = Math.hypot(P0.x - x0, P0.z - z0);
   if(dt>0) {
     // Contact can separate a moving bystander from an idle porter. Do
@@ -1651,7 +1761,8 @@ function pickGround(view, cx, cy) {
   const nx = cx / innerWidth * 2 - 1, ny = 1 - cy / innerHeight * 2;
   const un = z => { const x = inv[0] * nx + inv[4] * ny + inv[8] * z + inv[12], y = inv[1] * nx + inv[5] * ny + inv[9] * z + inv[13], zz = inv[2] * nx + inv[6] * ny + inv[10] * z + inv[14], w = inv[3] * nx + inv[7] * ny + inv[11] * z + inv[15]; return [x / w, y / w, zz / w]; };
   const p0 = un(-1), p1 = un(1), d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-  if (d[1] > -1e-6) return null;                 // looking up: no ground
+  if (d[1] > -1e-6) return null; // looking up: no ground
+  if(riding() && vehicle.kind==='boat') return [p0[0]-p0[1]*d[0]/d[1],p0[2]-p0[1]*d[2]/d[1]];
   // march down the ray from above the bridge's crown (or the ground) to the water, and stop at the first surface under it
   const sh = world.bridge?.sh;
   const top = Math.max(world.stair?.top ?? 0, S.bank + (S.bridge?.rise || 0), ...decks.map(d => d.y)) + 10;
@@ -1660,7 +1771,7 @@ function pickGround(view, cx, cy) {
     if (stair != null) return stair;
     if (sh) { const b = onBridge(x, z); if (b.s >= 0 && b.s <= sh.L && b.off >= 0 && b.off <= sh.W) return sh.deck(b.s); }
     const deck = decks.find(d => inPoly(x, z, d.poly));
-    return deck ? deck.y : S.river && inPoly(x, z, S.river) ? 0 : S.bank;
+    return deck ? deck.y : flooded(x,z) ? 0 : S.bank;
   };
   const t0 = (top - p0[1]) / d[1], t1 = (0 - p0[1]) / d[1], n = 240;
   let prev = null;
@@ -1730,7 +1841,7 @@ let HOME;
 function homeFrame(aspect) {
   // the stretch of painting that fills the screen when it opens: at the bridge, the bridge and the boat and a little of
   // each bank; k frames more of it, or less
-  const H = S.home || {}, k = H.k ?? 1, cu = H.cu ?? 19560, cv = H.cv ?? 560;
+  const H = S.city && !portraitItem ? {...S.home,cu:clamp(P0.x+.7*P0.z,1500,36900)} : S.home || {}, k = H.k ?? 1, cu = H.cu ?? 19560, cv = H.cv ?? 560;
   const hh = (aspect < 1 ? 760 / aspect : Math.max(560, 1150 / aspect)) * k;
   return { cu, cv, hh, hw: hh * aspect };
 }
@@ -1741,12 +1852,27 @@ function viewAt(p, aspect, target, dist = cam.dist) {
   let dy = cam.yaw - H.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   const yaw = H.yaw + dy * e;
   let pitch = lerp(H.pitch, cam.pitch, e);
-  // Orbit over the arch instead of passing inside the rising bridge deck.
-  if (world.street && world.bridge && !cam.focus && p>.9 && dist<600) {
+  // The same orbit must pass over the deck on foot and below it in a skiff.
+  const afloat=riding() && vehicle.kind==='boat';
+  if (world.street && world.bridge && !cam.focus && p>.9 && (afloat || dist<600)) {
     const sh=world.bridge.sh;
     for (let d=32; d<=dist+31; d+=32) {
       const r=Math.min(d,dist), b=onBridge(target[0]+Math.sin(yaw)*r,target[2]-Math.cos(yaw)*r);
-      if (b.off>=0 && b.off<=sh.W && b.s>=0 && b.s<=sh.L)
+      if (afloat) {
+        if (b.off < -32 || b.off > sh.W+32 || b.s < -32 || b.s > sh.L+32) continue;
+        if(vehicle.half && r>430) {
+          // Shorten a long chase orbit before a distant bridge can force
+          // the camera down to water level behind the freighter.
+          dist=Math.min(dist,r-70);
+          break;
+        }
+        const roof=sh.soffit(clamp(b.s,0,sh.L));
+        if (roof<150) {
+          dist=Math.min(dist,Math.max(145,r-48));
+          break;
+        }
+        pitch=Math.min(pitch,Math.atan2(roof-target[1]-36,r));
+      } else if (b.off>=0 && b.off<=sh.W && b.s>=0 && b.s<=sh.L)
         pitch=Math.max(pitch,Math.atan2(sh.deck(b.s)+17-target[1],r));
     }
   }
@@ -1865,8 +1991,9 @@ function inView(vp,mirrored) {
   return ({center:[x,y,z],radius}) => planes.every(([a,b,c,d,n])=>a*x+b*y+c*z+d>=-radius*n);
 }
 
+const nearBridge=view=>!S.city || Math.abs(view.tgt[0]-18600)<5200;
 function drawStanding(F, view, mirrored = false) {
-  const { gl } = G, Bm = world.bridge;
+  const { gl } = G, Bm = nearBridge(view) && world.bridge;
   const visible=inView(view.vp,mirrored);
   if (world.land && cam.p>.04) {
     const {slope,stones,reeds,posts,groves}=world.land;
@@ -1883,7 +2010,7 @@ function drawStanding(F, view, mirrored = false) {
     G.draw(Bm.front, { tex: tex.face, shade: 1 }); G.draw(Bm.back, { tex: tex.face, shade: .9 });
     G.draw(Bm.deckTop, { tex: tex.deck, shade: 1 }); G.draw(Bm.under, { tex: tex.soffit, shade: .78 });
   }
-  if (world.timbers && cam.p > .02) G.draw(world.timbers, { mode: 15 });
+  if (nearBridge(view) && world.timbers && cam.p > .02) G.draw(world.timbers, { mode: 15 });
   for (const Mo of world.models) {
     if(MORNING && Mo.bounds && !visible(Mo.bounds)) continue;
     if(Mo.studyHall && cam.p>.02) {
@@ -1906,7 +2033,7 @@ function drawStanding(F, view, mirrored = false) {
   for (const b of F.boats) {
     // The leaning mast crosses the tea counter in the storefront portrait.
     if (b.main && portraitItem?.key==='teahouse') continue;
-    if(!b.main && MORNING && !visible(b.Bo.bounds)) continue;
+    if(!b.main && !b.moved && MORNING && !visible(b.Bo.bounds)) continue;
     if (b.rig) {
       if (b.Bo.blender) G.draw(b.Bo.blender, {mode:18, model:b.frame});
       G.draw(b.Bo.mesh, { mode: 18, model: b.frame });
@@ -1926,8 +2053,8 @@ function drawStanding(F, view, mirrored = false) {
   for (const r of F.ropes) rope(r[0], r[1], view, r[2] || [.3, .24, .18, 1], r[3] || .9);
   if (world.street) {
     if (cam.p < .02) return;
-    if(world.market) drawMarket(G,world.market,visible,view.eye,mirrored,F.time,quality.light);
-    if(MORNING && !mirrored && world.land?.groves && cam.p>.48) G.draw(world.land.groves,{mode:23});
+    if(world.market) drawMarket(G,world.market,visible,view.eye,mirrored,F.time,quality.light,S.city && !portraitItem ? view.tgt : null);
+    if(MORNING && !mirrored && world.land?.groves && cam.p>.48 && !beyondQuay()) G.draw(world.land.groves,{mode:23});
     if(MORNING && quality.light && mirrored) return;
     if (world.street.displays) G.draw(world.street.displays,{mode:16});
     const signs=world.festival?.signs;
@@ -1936,10 +2063,22 @@ function drawStanding(F, view, mirrored = false) {
       G.draw(signs.fabric,{mode:24,tex:signs.ink});
       if(signs.tablet) G.quad(signs.tablet.corners,{mode:4,tex:signs.tablet.ink});
     }
-    for (const tree of world.street.trees) if (visible(tree)) G.draw(tree.mesh,{mode:17});
+    for (const tree of world.street.trees) if (visible(tree)) {
+      let alpha=1;
+      // Thin the canopy only when it obstructs the player on a riverbank.
+      if(!mirrored && !portraitItem && (S.city || riding() && vehicle.free)) {
+        const [x,y,z]=F.pq.actor.pos;
+        const dx=view.eye[0]-x,dy=view.eye[1]-y-68,dz=view.eye[2]-z;
+        const u=tree.center[0]-x,h=tree.center[1]-y-68,w=tree.center[2]-z;
+        const t=clamp((u*dx+h*dy+w*dz)/(dx*dx+dy*dy+dz*dz||1),0,1);
+        const gap=Math.hypot(u-dx*t,h-dy*t,w-dz*t)/tree.radius;
+        alpha=.08+.92*smooth(.44,.88,gap);
+      }
+      G.draw(tree.mesh,{mode:17,alpha});
+    }
     for (const a of F.sprites) {
       if (!visible(a) || a.alpha<=0) continue;
-      if(portraitItem && portraitItem.group!=='Architecture' &&
+      if(portraitItem && !portraitItem.survey && portraitItem.group!=='Architecture' &&
         !(portraitItem.group==='Boats' && (a.key==='grain' || a.key==='barge' || a.source==='boatman')) &&
         (a.source||a.npc||a.cart?.source)!==portraitItem.key && dist2(a.center,portraitItem.center)<portraitItem.size**2) continue;
       G.setRig(a);
@@ -2164,6 +2303,18 @@ const sound = (() => {
       if(ctx) populate();
     },
     step,trade,
+    transport(kind,index,wood) {
+      if(!ctx || !on) return;
+      const p=porterAt(),t=ctx.currentTime+.008;
+      if(kind==='horse') {
+        clop(p,t,wood?.10:.075);
+        if(index%2===0) clop(p,t+.058,.043);
+      } else if(kind==='boat') creak(p,t,.32,.075,.68);
+      else {
+        step(wood?'wood':'earth',index,false);
+        if(index%4===0) creak(p,t,.23,.07,.8);
+      }
+    },
     wake() { if (on) { if (!ctx) init(); ctx.resume(); } },
     toggle() {
       on = !on;
@@ -2399,8 +2550,9 @@ function placePois(F, view) {       // project each seal to the screen; hide it 
 // A small plan of the ground he can walk: the river, the bridges, the buildings, him, and which way the camera looks
 let map = null;
 function setupMap() {
-  const c = $('#map'), mid = [CENTRE[0], 0, CENTRE[1]];
-  const span = REACH * 1.02, dpr = Math.min(devicePixelRatio || 1, 2);
+  const afloat=!!(riding() && vehicle.half);
+  const c = $('#map'), mid = S.city||afloat?porterAt():[CENTRE[0], 0, CENTRE[1]];
+  const span = S.city?1750:REACH * 1.02, dpr = Math.min(devicePixelRatio || 1, 2);
   const w = c.clientWidth || 132, h = c.clientHeight || 88;
   c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
   const k = Math.min(w, h * 1.5) / (2 * span) * dpr;
@@ -2411,6 +2563,7 @@ function setupMap() {
   g.fillStyle = 'rgba(214, 196, 158, .9)'; g.fillRect(0, 0, c.width, c.height);
   const poly = (pts, fill, stroke) => { g.beginPath(); pts.forEach(([x, z], i) => { const [px, py] = P(x, z); i ? g.lineTo(px, py) : g.moveTo(px, py); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.stroke(); } };
   if (S.river) { poly(S.river, 'rgba(120, 130, 120, .85)'); g.lineWidth = dpr * .8; poly(S.river, null, 'rgba(60, 48, 36, .6)'); }
+  if(S.city) poly(S.city.terrain.edges[2], 'rgba(120, 130, 120, .85)');
   for (const b of blockers) poly(b, 'rgba(70, 52, 38, .75)');
   if (world.stair) poly(world.stair.pts, 'rgba(150, 62, 40, .95)');
   for (const d of decks) poly(d.poly, 'rgba(150, 62, 40, .95)');
@@ -2420,16 +2573,33 @@ function setupMap() {
   }
   // the edge of where he can go
   g.save(); g.globalCompositeOperation = 'destination-in';
-  const r = REACH * k; const grd = g.createRadialGradient(c.width / 2, c.height / 2, r * .82, c.width / 2, c.height / 2, r * 1.02);
+  const r = span * k; const grd = g.createRadialGradient(c.width / 2, c.height / 2, r * .82, c.width / 2, c.height / 2, r * 1.02);
   grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grd; g.fillRect(0, 0, c.width, c.height); g.restore();
-  map = { c, ctx: c.getContext('2d'), base, P, dpr };
+  map = { c, ctx: c.getContext('2d'), base, P, dpr,mid,afloat };
 }
 function drawMap(view) {
   if (!map) return;
+  if((S.city && Math.hypot(P0.x-map.mid[0],P0.z-map.mid[2])>530) || map.afloat!==!!(riding() && vehicle.half) ||
+     (map.afloat && Math.hypot(P0.x-map.mid[0],P0.z-map.mid[2])>REACH*.44)) setupMap();
   const { c, ctx, base, P, dpr } = map;
+  if(S.city) {
+    const u=P0.x+.7*P0.z;
+    $('#scroll-position').style.left=clamp(u/38414*100,0,100)+'%';
+  }
   ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(base, 0, 0);
   const [px, py] = P(P0.x, P0.z);
-  if(trip) {
+  if(!riding()) for(const v of fleet.values()) {
+    if(v.alpha<.4) continue;
+    const [tx,ty]=P(v.x,v.z);
+    ctx.fillStyle=v.owner?'#ad731f':'#315957';ctx.strokeStyle='#fff1cd';ctx.lineWidth=1.25*dpr;
+    ctx.beginPath();ctx.arc(tx,ty,3.4*dpr,0,Math.PI*2);ctx.fill();ctx.stroke();
+  }
+  if(riding() && !vehicle.free && !vehicle.complete) {
+    const [tx,ty]=P(...vehicle.spec.goal);
+    ctx.strokeStyle='#ffedb9';ctx.lineWidth=1.6*dpr;
+    ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(tx,ty);ctx.stroke();
+    ctx.fillStyle='#a8381d';ctx.beginPath();ctx.arc(tx,ty,4*dpr,0,Math.PI*2);ctx.fill();ctx.stroke();
+  } else if(trip && !riding()) {
     ctx.strokeStyle='#fff2ba';ctx.lineWidth=1.6*dpr;
     ctx.beginPath();ctx.moveTo(px,py);
     for(const pt of trip.path) ctx.lineTo(...P(...pt));
@@ -2459,9 +2629,16 @@ function resize() {
   G.gl.uniform1f(G.U.uLineW, 1.15 * dpr);
 }
 function frame(now) {
-  const elapsedMs=now-last;
+  // A queued animation frame can predate the district's load completion.
+  const elapsedMs=Math.max(0,now-last);
   const dt = Math.min(.05, elapsedMs/1000 || 0); last = now;
-  if (!window.__world.manual && !changing && !$('#comparison').open && !$('#journal').open) {
+  if($('#atlas').open) {
+    // Keep looping pedestrians at their actual positions while reading the map.
+    t0+=elapsedMs;
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (!window.__world.manual && !changing && !$('#rides').open && !$('#comparison').open && !$('#journal').open) {
     if(MORNING && cam.p>.95 && !document.hidden && quality.sample(elapsedMs)) resize();
     const elapsed=window.__world.time ?? (now-t0)/1000;
     render(dt,REDUCED?9:elapsed,true,elapsed);
@@ -2471,11 +2648,17 @@ function frame(now) {
 function render(dt, t, draw=true, storyTime=t) {
   const aspect = canvas.width / canvas.height;
   if(changing) return;
+  if(S.city && !portraitItem) {
+    const u=P0.x+.7*P0.z;
+    S.city.stream.near(u);
+    const id=districtAt(P0.x);
+    if(id!==SCENE && !chat?.open && !compare?.picking && !inspection) enterCity(id);
+  }
   if(!portraitItem) lastClock=t;
   chat?.frame(dt,t);
   // Keep the caption clock running even when the ambient motion is frozen.
   stepDrama(storyTime);
-  const onb = porterOnBridge();
+  const onb = riding()?null:porterOnBridge();
   if (!portraitItem && !inspection && !chat?.open && !chat?.errand && !trip?.moving && S.drama && !played && cam.p > .9 && onb && onb.s > world.bridge.sh.L * .38 && onb.s < world.bridge.sh.L * .62) { played = true; startDrama(false); }
   if (!REDUCED) cam.p += (cam.pTarget - cam.p) * (1 - Math.exp(-dt * 1.2)) + Math.sign(cam.pTarget - cam.p) * dt * .04;
   else cam.p = cam.pTarget;
@@ -2499,28 +2682,55 @@ function render(dt, t, draw=true, storyTime=t) {
     const center=sh.at(sh.L*.53,sh.W*.08,182);
     for(let i=0;i<3;i++) tgt[i]=lerp(tgt[i],center[i],blend);
   }
-  if(MORNING && world.opening && !cam.focus && !chat?.open && cam.dist>900) {
+  if(!riding() && MORNING && world.opening && !cam.focus && !chat?.open && cam.dist>900) {
     const {x,z,offset}=world.opening;
     const weight=smooth(900,world.opening.wide,cam.dist)*(1-smooth(70,520,Math.hypot(pos[0]-x,pos[2]-z)));
     for(let i=0;i<3;i++) tgt[i]+=offset[i]*weight;
   }
   // Keep the head inside a close frame over the crest of a running jump.
+  if(riding()) {
+    const focusHeight={horse:91,boat:64,cart:64}[vehicle.kind];
+    const helm=vehicle.helm;
+    const offset=helm ? .42*helm[0] : 0;
+    tgt[0]=pos[0]+offset*P0.hx;
+    tgt[1]=pos[1]+(helm?helm[2]+53:focusHeight);
+    tgt[2]=pos[2]+offset*P0.hz;
+  }
   const follow=cam.focus ? 4 : 4+close*(5+5*motion.run+6*motion.air);
   const k = cam.snap ? 1 : 1 - Math.exp(-dt * follow);
   cam.tx += (tgt[0] - cam.tx) * k; cam.ty += (tgt[1] - cam.ty) * k; cam.tz += (tgt[2] - cam.tz) * k; cam.snap = false;
-  if (world.solids.length) tunnel(dt);
-  const view = viewAt(cam.p, aspect, [cam.tx, cam.ty, cam.tz], cam.p > .5 && !cam.focus ? clearance([cam.tx, cam.ty, cam.tz], dt) : cam.dist);
+  if (world.solids.length && !riding()) tunnel(dt);
+  const view = portraitItem?.survey ? surveyView(portraitItem.frame,aspect) : viewAt(cam.p, aspect, [cam.tx, cam.ty, cam.tz], cam.p > .5 && !cam.focus ? clearance([cam.tx, cam.ty, cam.tz], dt) : cam.dist);
   // Sample animation once, before movement, even on simulation-only ticks.
   // Speech, rendering and collision must agree about each person's feet.
   if (crowd.length) stepCrowd(dt);
   const e = ease(cam.p);
   const people = peopleQuads(view, t, e);
-  const standing = [...crowdQuads(view), ...people, ...treeQuads(view, t, e)];
-  bodies=world.street && cam.p>.6 ? nearbyBodies(standing,P0,S.walker.height) : [];
-  if (!portraitItem && !compare?.picking && !inspection && !chat?.open && !q_drama?.cine && !$('#journal').open) {
+  const standing = [...crowdQuads(view), ...people, ...treeQuads(view, t, portraitItem?.survey?0:e)];
+  if(!portraitItem) for(const v of fleet.values()) {
+    if(!v.active && (!v.free || v.detached) && !v.hull) {
+      const {frame}=team(v,world.street.actor,t,REDUCED,poseAnimal);
+      frame.ride=v;
+      standing.push(frame);
+    }
+  }
+  if(S.city && !portraitItem && P0.x<9000 && (riding() || trip?.moving || Math.abs(P0.z-laneZ)<78)) giveWay(standing,P0,ground);
+  // The skiff tests people at the height of the landing, above the water.
+  const bodyOrigin=riding() && vehicle.kind==='boat' ? {x:P0.x,y:S.bank,z:P0.z} : P0;
+  bodies=world.street && cam.p>.6 ? nearbyBodies(standing,bodyOrigin,S.walker.height) : [];
+  if(riding()) driveFrame(dt);
+  else if (!portraitItem && !compare?.picking && !inspection && !chat?.open && !q_drama?.cine && !$('#journal').open) {
     const manual=input.keys.size>0 || Math.hypot(...input.stick)>.05;
-    const guide=cam.p>.9 && cam.pTarget && trip?.steer(dt,manual);
+    const guide=cam.p>.9 && cam.pTarget && trip?.steer(dt,manual,bodies);
     stepPorter(dt,guide || (cam.p>.6 ? walkIntent(view) : [0,0]));
+  }
+  if(!riding()) {
+    const near=nearbyRide();
+    $('#mount').hidden=!near;
+    if(near) {
+      const label=rideAction(near);
+      if($('#mount span').textContent!==label) $('#mount span').textContent=label;
+    }
   }
   lastView = view;
   sound.frame(view);
@@ -2534,13 +2744,21 @@ function render(dt, t, draw=true, storyTime=t) {
   gl.uniform1f(U.uTime, t); gl.uniform1f(U.uWind, REDUCED ? 0 : t*.86);
   gl.uniform3fv(U.uEye, view.eye); gl.uniform3fv(U.uMist, mistC);
   const fogEnd = 3600 + cam.dist * .95;
+  // The distant moorings lie beyond the original walking camera's fog.
+  if(S.city) gl.uniform4fv(U.uStrips,S.city.stream.slots);
+  gl.uniform2fv(U.uCenter,S.city?[view.tgt[0],view.tgt[2]]:riding() && vehicle.half?[vehicle.x,vehicle.z]:world.fogCenter);
   gl.uniform4f(U.uFog, lerp(1e6, 1300 + cam.dist * .6, e), lerp(2e6, fogEnd, e), lerp(1e6, 2300, e), lerp(2e6, 4200, e));
   gl.uniform2f(U.uViewport, canvas.width / 2, canvas.height / 2);
 
   // what moves this frame: the walkers, the boats, the people, sorted far to near
   const pq = porterQuads(view, t);
+  if(riding()) {
+    const active=team(vehicle,world.street.actor,t,REDUCED,poseAnimal);
+    if(active.frame) standing.push(active.frame);
+    pq.actor=active.rider;
+  }
   const boats = [];
-  if (world.boat) {
+  if (world.boat && (nearBridge(view) || q_drama)) {
     const rock = boatModel(t);
     if (q_drama && !REDUCED) { const d = dramaBoat(t), m = rock ? mul(d.model, rock) : d.model; boats.push({ Bo: world.boat, model: m, mastModel: d.mast && mul(m, d.mast), main: true }); }
     else boats.push({ Bo: world.boat, model: rock, main: true });
@@ -2552,7 +2770,13 @@ function render(dt, t, draw=true, storyTime=t) {
       const g = walking.haul.surge * hl.pull, m = translate([-Bo.axis[0] * g, 0, -Bo.axis[1] * g]);
       model = model ? mul(m, model) : m;
     }
-    boats.push({ Bo, model });
+    const v=fleet.get(Bo.spec.id);
+    const moved=v?.detached && !portraitItem;
+    if(moved) {
+      const shift=hullTransform(v);
+      model=model?mul(shift,model):shift;
+    }
+    boats.push({ Bo, model, moved });
   }
   if (walking.haul && e > .02) {                   // the towline: from high over the boat's bow to each tracker in turn
     const H = walking.haul, Bo = H.boat, b = boats.find(x => x.Bo === Bo);
@@ -2562,7 +2786,7 @@ function render(dt, t, draw=true, storyTime=t) {
     let prev = bow; for (const q of team) { ropes.push([prev, q, [.26, .21, .16, 1], .8]); prev = q; }
   }
   if (q_drama && !REDUCED) dramaRopes(q_drama, boats[0].model, ropes);
-  const main = boats[0];
+  const main = boats.find(b=>b.main);
   if (main?.Bo.frame) {
     const D = !REDUCED && q_drama, sh = world.bridge.sh;
     const lower = D ? smooth(5,16,D.t) : 1;
@@ -2576,7 +2800,7 @@ function render(dt, t, draw=true, storyTime=t) {
     const press = [0,1].map(i=>D ? smooth(12+i,15+i,D.t)*(1-smooth(25,28,D.t)) : 0);
     main.rig = main.Bo.update(REDUCED ? 0 : t,lower,targets,press);
   }
-  const sprites = world.street ? [...standing,pq.actor] : standing.map(q => ({ ...q, d: dist2(q.pos, view.eye) - (q.after ? .5 : 0) }));
+  const sprites = world.street ? (portraitItem?.survey?standing:[...standing,pq.actor]) : standing.map(q => ({ ...q, d: dist2(q.pos, view.eye) - (q.after ? .5 : 0) }));
   if (!world.street) sprites.push({ porter: true, d: dist2(porterAt(), view.eye) });
   if (!world.street) sprites.sort((a, b) => b.d - a.d);
   // Fade only a bystander between the portrait camera and the porter.
@@ -2593,12 +2817,12 @@ function render(dt, t, draw=true, storyTime=t) {
       a.alpha*=1-close*(1-smooth(.24*h,.48*h,side));
     }
   }
-  chat?.update(standing,view,cam.p>.9 && cam.pTarget===1 && !inspection && !q_drama &&
+  chat?.update(standing,view,!riding() && cam.p>.9 && cam.pTarget===1 && !inspection && !q_drama &&
     $('#note').hidden && $('#about').hidden,dt);
   // Dialogue and close cameras can fade a bystander. Keep both halves
   // of a moving team visible or hidden together.
   for(const a of standing) if(a.cart) a.alpha=a.cart.alpha=Math.min(a.alpha,a.cart.alpha);
-  if(!portraitItem) subjects=standing;
+  if(!portraitItem && !riding()) subjects=standing;
   const F = { pq, boats, sprites, ropes, time:t };
   if (world.street && cam.p > .02) {
     pq.actor.look=chat?.look;
@@ -2610,17 +2834,18 @@ function render(dt, t, draw=true, storyTime=t) {
       react(a,P0,bow,alarm,t,index*1.73,motion.nod);
       if(a.speaking) a.brow=.52+.32*Math.sin(clock*4.3);
       a.bones=stridePose(clamp(a.pose[0],-1,1),clamp(a.passing||0,-1,1),
-        a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor ? motion : a.push);
+        a.carrying,a.pose.slice(2),clock,a.look,a.attention,a.gesture,a===pq.actor && !riding() ? motion : a.push);
       const cycle=clock%4.31;
       a.blink=smooth(1.64,1.73,cycle)*(1-smooth(1.75,1.88,cycle));
     }
     const crew = main?.rig && {shadow:main.Bo.shadow,matrix:main.frame,pose:[0,0,0,0],alpha:1};
-    G.movingSun(crew ? [...sprites,crew] : sprites);
+    G.movingSun(crew ? [...sprites,crew] : sprites,view.tgt);
   }
 
   // the reflection: everything standing, mirrored in the water's plane, drawn at half size for the water to sample
   const reflK = +(params.get('refl') ?? (REDUCED ? .35 : .5));
-  if (e > .02 && world.water && reflK>0) {
+  const riverView=!S.city || view.tgt[0]>8950;
+  if (riverView && e > .02 && world.water && reflK>0) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, refl.fb); gl.viewport(0, 0, refl.w, refl.h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tex.silk);      // never sample the picture being drawn
@@ -2640,12 +2865,15 @@ function render(dt, t, draw=true, storyTime=t) {
   // painting. Water can then reject fragments hidden by the ground.
   for (const m of world.banks) G.draw(m, { mode: 1, tex:world.land?.field });
   // the ground
-  if (world.water) {
+  if (riverView && world.water) {
+    if(riding() && vehicle.kind==='boat' && !REDUCED)
+      gl.uniform4f(U.uSkiff,P0.x,P0.z,P0.vx/200,P0.vz/200);
+    else gl.uniform4f(U.uSkiff,0,0,0,0);
     if (main?.frame) {
       const m = main.frame;
       gl.uniform4f(U.uHull,m[12],m[14],m[0],m[2]);
       gl.uniform1f(U.uSurge,q_drama && !REDUCED ? 1-smooth(4,16,q_drama.t) : 0);
-    }
+    } else gl.uniform4f(U.uHull,0,0,0,0);
     gl.uniform1f(U.uReflK, e > .02 ? reflK * e : 0);
     G.draw(world.water, { mode: 0 });
     if(day>.01 && world.land?.shore) {
@@ -2657,7 +2885,7 @@ function render(dt, t, draw=true, storyTime=t) {
     gl.uniform1f(U.uReflK, 0);
   }
   if (world.walls) G.draw(world.walls, { mode: 2 });
-  if (world.horizon && day>.01) G.draw(world.horizon,{mode:20,shade:S.bank});
+  if (world.horizon && day>.01 && !beyondQuay()) G.draw(world.horizon,{mode:20,shade:S.bank});
   // soft shadows on it: under the bridge, the boats, the buildings and stalls, and everyone's feet
   gl.depthMask(false);
   if (world.bridge) G.batch([world.bridge.shade], { mode: 12, alpha: e * .6 });
@@ -2668,7 +2896,7 @@ function render(dt, t, draw=true, storyTime=t) {
     for(const foot of contacts(a)) round.push(footShade(foot.pos,foot.width*a.alpha,view,a.angle));
   }
   G.batch(round, { mode: 5, alpha: e });
-  G.quad(pq.shadow, { mode: 5, alpha: e*(1-.67*motion.air) });
+  if (!riding() && !portraitItem?.survey) G.quad(pq.shadow, { mode: 5, alpha: e*(1-.67*motion.air) });
   gl.depthMask(true);
   // the bridge, the buildings, the boats and the people
   drawStanding(F, view);
@@ -2681,10 +2909,10 @@ function render(dt, t, draw=true, storyTime=t) {
     if (world.bridge && !world.bridge.blender) G.draw(world.bridge.lines, { mode: 13, line: true, color: INK, alpha: k });
     if (world.modelLines) G.draw(world.modelLines, { mode: 13, line: true, color: INK, alpha: k * .85 });
     const visibleBoat=MORNING && boats.length && inView(view.vp,false);
-    for (const b of boats) if (b.Bo.lines && (!visibleBoat || b.main || visibleBoat(b.Bo.bounds))) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
+    for (const b of boats) if (b.Bo.lines && (!visibleBoat || b.main || b.moved || visibleBoat(b.Bo.bounds))) G.draw(b.Bo.lines, { mode: 13, line: true, model: b.model, color: INK, alpha: k });
     gl.depthMask(true);
   }
-  if (!portraitItem && !inspection && !chat?.open && close < 1) G.quad(pq.marker, { mode: 6, alpha: e*(1-close) });
+  if (!riding() && !portraitItem && !inspection && !chat?.open && close < 1) G.quad(pq.marker, { mode: 6, alpha: e*(1-close) });
   if (tapMark) {                    // the spot a tap sent him to, a ring that shrinks as it fades; grey if he cannot go there
     const age = (performance.now() - tapMark.t) / 1000, k = clamp(1 - age / (tapMark.ok ? 1.4 : .7), 0, 1);
     if (k <= 0 || (tapMark.ok && !P0.target && age > .4)) tapMark = null;
@@ -2696,12 +2924,13 @@ function render(dt, t, draw=true, storyTime=t) {
     }
   }
   placePois(F, view);
-  trip?.project(view,cam.p>.9 && !inspection && !q_drama && !chat?.open && !trip.moving);
+  trip?.project(view,!riding() && cam.p>.9 && !inspection && !q_drama && !chat?.open && !trip.moving);
   // the painting itself, over everything while the scene opens
   const flatA = 1 - clamp((cam.p - .02) / .28, 0, 1);
   if (flatA > 0) { gl.disable(gl.DEPTH_TEST); G.draw(world.sheet, { mode: 8, alpha: flatA }); gl.enable(gl.DEPTH_TEST); }
 
-  window.__world.state = { action:motion.action || (motion.run>.1?'run':motion.gait>.05?'walk':'idle'), jump:motion.height, x: P0.x, z: P0.z, y: P0.y, s: onb?.s ?? null, off: onb?.off ?? null, vel: Math.hypot(P0.vx, P0.vz), p: cam.p, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
+  window.__world.state = { rideId:riding()?vehicle.id:null, vehicle: riding()?vehicle.kind:null,complete:!!vehicle?.complete,
+    heading:vehicle?riderHeading(vehicle):undefined, blocked:vehicle?.blocked, action:riding()?vehicle.kind:motion.action || (motion.run>.1?'run':motion.gait>.05?'walk':'idle'), jump:motion.height, x: P0.x, z: P0.z, y: P0.y, s: onb?.s ?? null, off: onb?.off ?? null, vel: Math.hypot(P0.vx, P0.vz), p: cam.p, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
   drawMap(view);
   document.body.classList.toggle('flat', cam.pTarget === 0);
 }
@@ -2734,12 +2963,298 @@ function inspectBoat(on) {
   $('#boat-view').setAttribute('aria-pressed',String(on));
 }
 
-function minZoom() { return inspection ? 480 : world.street ? S.walker.height*.48 : 240; }
+function minZoom() { return riding()?320:inspection ? 480 : world.street ? S.walker.height*.48 : 240; }
+
+// One live entry per scene object. Keep the three guided trips separate
+// from open exploration so borrowing a cart never scores a delivery.
+let fleet=new Map(),vehicle=null,waterRoute=null,rideNotice;
+const riding=()=>!!vehicle?.active;
+const beyondQuay=()=>!S.city && riding() && vehicle.half && Math.hypot(vehicle.x-CENTRE[0],vehicle.z-CENTRE[1])>2100;
+function hullTransform(v) {
+  const {mid:[x,,z],axis}=v.hull;
+  const rotate=rotAxis([0,1,0],Math.atan2(axis[1],axis[0])-v.angle);
+  return mul(translate([v.x,0,v.z]),mul(rotate,translate([-x,0,-z])));
+}
+function station() {
+  fleet=districtFleet(SCENE,S,world);
+  vehicle=[...fleet.values()].find(v=>!v.free && v.spec.scene===SCENE)??null;
+  if(S.city) fleet.get('route-cart').z=75;
+  waterRoute=null;
+}
+const rideAction=v=>v.owner?'Ask '+voice(v.spec.scene,v.owner)[0]:v.spec.enter;
+function nearbyRide() {
+  if(!fleet.size || riding() || changing || inspection || chat?.open ||
+     compare?.picking || trip?.moving || q_drama || portraitItem || cam.p<.91 || !cam.pTarget) return null;
+  let next=null,best=Infinity;
+  for(const v of fleet.values()) {
+    if(v.alpha<.4 || (v.kind==='boat' && porterOnBridge())) continue;
+    const d=distanceTo(v,P0.x,P0.z);
+    if(d>=(v.kind==='boat'?235:v.kind==='cart'?255:175) || d>=best) continue;
+    next=v;best=d;
+  }
+  return next;
+}
+function requestRide(v) {
+  if(!v || changing || chat?.open) return;
+  if(v.owner) {
+    if(S.city && SCENE!==v.spec.scene) enterCity(v.spec.scene);
+    chat.request(v);
+  }
+  else mountVehicle(v);
+}
+function waterFor(v) {
+  if(!v.free) return channel(world,(x,z)=>inPoly(x,z,S.river),onBridge,fleet);
+  // Keep the hull clear of the sloping stonework and reeds extending
+  // out from the painted bank, including the camera side of the stern.
+  const valid=(x,z)=>inPoly(x,z,S.river) &&
+    inPoly(x+96,z,S.river) && inPoly(x-96,z,S.river) &&
+    inPoly(x,z+96,S.river) && inPoly(x,z-96,S.river) &&
+    (S.city ? z>-2600 && z<3100 : SCENE!=='grain'||(z>-2100 && x>25600 && x<30000)) &&
+    !decks.some(d=>inPoly(x,z,d.poly));
+  return freeWater(v,fleet,world,valid,onBridge);
+}
+function showFleet(district=SCENE) {
+  $('#fleet-scene').value=district;
+  const list=$('#fleet-list');
+  list.replaceChildren();
+  const sorted=[...fleet.values()].filter(v=>!S.city || v.spec.scene===district || v.active).sort((a,b)=>distanceTo(a,P0.x,P0.z)-distanceTo(b,P0.x,P0.z));
+  for(const v of sorted) {
+    const button=document.createElement('button');
+    button.dataset.vehicle=v.id;
+    button.classList.toggle('owned',!!v.owner);
+    const seal=document.createElement('span');
+    seal.className='seal';seal.lang='zh';seal.textContent={boat:'舟',horse:'騎',cart:'車'}[v.kind];
+    const label=document.createElement('span'),hint=document.createElement('small');
+    label.textContent=v.name;
+    hint.textContent=v.active?'Continue':rideAction(v)+' · '+Math.round(distanceTo(v,P0.x,P0.z)/55)+' m';
+    label.append(hint);button.append(seal,label);
+    button.onclick=()=>{
+      $('#rides').close();
+      if(v.active) return;
+      if(riding()) leaveVehicle(true);
+      if(v.free) requestRide(v);else chooseRide(v.kind);
+    };
+    list.append(button);
+  }
+  list.scrollTop=0;
+}
+function updateRideUI() {
+  const v=vehicle,active=riding();
+  document.body.classList.toggle('driving',active);
+  const near=nearbyRide();
+  $('#mount').hidden=!near;
+  if(near) $('#mount span').textContent=rideAction(near);
+  for(const id of ['drive-actions','steer-help','ride-status']) $('#'+id).hidden=!active;
+  if(!active) return;
+  $('#bearing').hidden=!!v.free;
+  $('#ride-status .seal').textContent={horse:'騎',boat:'舟',cart:'車'}[v.kind];
+  $('#horse-run').hidden=v.kind!=='horse';
+  $('#horse-run').setAttribute('aria-pressed',String(v.run && !input.run));
+  $('#steer-help').textContent=v.kind==='horse'
+    ? 'W / S move · A / D steer · R run · Shift gallop · F dismount'
+    : 'W / S forward & back · A / D steer · Shift faster · F leave';
+  $('#boost').textContent=v.spec.boost;
+  $('#boost').setAttribute('aria-pressed',String(v.fast||input.run));
+}
+function controlsForRide(v) {
+  const held=k=>Number(input.keys.has(k));
+  const forward=clamp(input.stick[1]+held('up')-held('down'),-1,1);
+  const steer=clamp(-input.stick[0]+held('left')-held('right'),-1,1);
+  return {steer,forward,run:v.run,fast:input.run||v.fast};
+}
+
+function standBeside(v) {
+  const boat=v.kind==='boat';
+  // A landing must have actual ground, be free of people and be on the
+  // bank, never up on the deck directly overhead.
+  for(const radius of v.half?[v.beam+48,v.beam+105,v.beam+170,v.half+60,v.half+140]:boat?[95,135,175,210]:[78,102,131,166]) {
+    for(const j of [4,-4,3,-3,5,-5,6,-6,2,-2,7,-7,1,-1,0,8]){
+      const a=riderHeading(v)+j*Math.PI/8;
+      const x=v.x+radius*Math.cos(a),z=v.z+radius*Math.sin(a);
+      const y=ground(x,z);
+      if(y===null || y!==S.bank || bodies.some(b=>Math.hypot(b.x-x,b.z-z)<b.radius+4)) continue;
+      if(boat) {
+        if(v.half && distanceTo(v,x,z)>210) continue;
+        if(!world.bridge) return [x,z];
+        const deck=onBridge(x,z);
+        if(deck.s>=0 && deck.s<=world.bridge.sh.L && deck.off>=0 && deck.off<=world.bridge.sh.W) continue;
+      } else if(Math.abs(Math.sin(a-v.angle)*radius)<61 || ground((v.x+x)/2,(v.z+z)/2)===null) continue;
+      return [x,z];
+    }
+  }
+  return null;
+}
+
+function mountVehicle(v) {
+  if(!v || riding() || changing) return;
+  const boat=v.kind==='boat';
+  const route=boat?waterFor(v):null;
+  if(v.free) {
+    const original=a=>a && a.source===(v.source||v.id) && (!a.district||a.district===v.spec.scene);
+    const others=subjects.filter(a=>!original(a) && !original(a.cart) && a.ride!==v);
+    const people=boat?[]:nearbyBodies(others,{x:v.x,z:v.z,y:S.bank},S.walker.height,1350);
+    // At the gate and the well the groom or wheelwright leads the vehicle out of
+    // the crowded staging area onto the road, facing the city.
+    const handoff=S.city && (v.spec.scene==='gate' || v.id==='end/rider') && !v.detached;
+    const start=handoff?{x:v.x,z:laneZ,angle:Math.PI,y:S.bank}:launch(v,route||ground,people);
+    if(!start) {
+      const notice=$('#ride-error');
+      notice.textContent='No clear space to set off. Try again in a moment.';
+      notice.hidden=false;
+      clearTimeout(rideNotice);rideNotice=setTimeout(()=>notice.hidden=true,3200);
+      return;
+    }
+    v.returnTo=[P0.x,P0.z];
+    v.home??={x:v.x,y:v.y,z:v.z,angle:v.angle};
+    Object.assign(v,start,{detached:true,alpha:1});
+    if(v.market) v.market.underway=true;
+  }
+  vehicle=v;waterRoute=route;
+  $('#ride-error').hidden=true;
+  stopWalking();trip.cancel();inspectBoat(false);endDrama();
+  $('#about').hidden=true;$('#about-btn').setAttribute('aria-expanded','false');
+  if(!$('#note').hidden) closeNote();
+  v.active=true; v.run=v.fast=false; v.elapsed=0;v.speed=v.turn=0;v.target=null;
+  v.board=porterAt();v.orbit=v.kind==='boat'?1.35:0;v.lastStep=0;
+  cam.focus=null;cam.p=cam.pTarget=1;cam.held=false;cam.snap=true;cam.eff=undefined;
+  cam.yaw=riderHeading(v)-Math.PI/2+rad(v.kind==='boat'?45:v.kind==='cart'?-14:25);
+  if(v.free && (v.half || Math.hypot(P0.x-v.x,P0.z-v.z)>260)) v.elapsed=.64;
+  cam.pitch=rad(v.half?41:v.kind==='boat'?13:19);
+  cam.dist=v.spec.camera*Math.max(1,(v.half ? .74 : .93)*innerHeight/innerWidth);
+  setRidePosition(v);
+  flatLabel();updateRideUI();
+}
+function setRidePosition(v) {
+  const hx=Math.cos(riderHeading(v)),hz=Math.sin(riderHeading(v));
+  Object.assign(P0,{x:v.x,y:v.y,z:v.z,hx,hz,vx:v.speed*hx,vz:v.speed*hz});
+}
+function leaveVehicle(immediate=false) {
+  if(!riding()) return;
+  const v=vehicle;
+  if(v.exiting && !immediate) return;
+  let stop=v.exiting || standBeside(v);
+  if(stop && !immediate && !REDUCED) {
+    v.exiting=stop;
+    v.board=[stop[0],S.bank,stop[1]];
+    v.elapsed=.64;
+    v.speed=v.turn=0;v.target=null;
+    return;
+  }
+  const release=v.free && (v.owner || !stop);
+  if(!stop) {
+    if(v.free) stop=v.returnTo;
+    else {
+      Object.assign(v,parked(v.kind));
+      stop=v.spec.from;
+    }
+  }
+  v.active=false; v.speed=0; v.turn=0; v.target=null;v.exiting=null;
+  if(release) {
+    Object.assign(v,v.home,{detached:false,home:null});
+    if(v.market) v.market.underway=false;
+  }
+  stopWalking();
+  if(!placePorter(...stop)) placePorter(...trip.home);
+  meet([v.x,v.y,v.z]);
+  cam.dist=480*Math.max(1,.81*innerHeight/innerWidth);cam.pitch=rad(30);
+  if(v.kind==='boat') {
+    // Look back at the landing from the river instead of behind shop roofs.
+    cam.yaw+=Math.PI;
+    cam.pitch=rad(38);
+  }
+  updateRideUI();
+  const url=new URL(location.href);url.searchParams.delete('activity');history.replaceState(null,'',url);
+}
+async function chooseRide(kind) {
+  const spec=trips[kind];
+  if(!spec || changing || chat?.open) return;
+  if($('#rides').open) $('#rides').close();
+  if(riding()) leaveVehicle(true);
+  trip.cancel(); stopWalking();
+  if(S.city && isCity(spec.scene)) enterCity(spec.scene);
+  else if(spec.scene!==SCENE) await cross(spec.scene,null);
+  if(SCENE!==spec.scene || !world.street) return;
+  vehicle=fleet.get('route-'+kind);
+  Object.assign(vehicle,parked(kind));
+  placePorter(...spec.from);
+  mountVehicle(vehicle);
+  const url=new URL(location.href);
+  for(const key of ['meet','compare','journey','story','flat','portrait','porter','boat','river','fleet']) url.searchParams.delete(key);
+  url.searchParams.set('activity',kind);history.replaceState(null,'',url);
+}
+function driveFrame(dt) {
+  const v=vehicle;
+  if(v.exiting) {
+    v.elapsed-=dt;
+    if(v.elapsed<=0) leaveVehicle(true);
+    return;
+  }
+  v.elapsed+=dt;
+  const control=controlsForRide(v),boat=v.kind==='boat';
+  const d=v.elapsed<.64 && !REDUCED?0:dt;
+  const distance=drive(v,d,control,boat?waterRoute:ground,bodies);
+  setRidePosition(v);
+  const step=Math.floor(Math.abs(v.travel)/(boat?Math.PI*54*v.spec.scale:v.kind==='horse'?31:26));
+  if(step!==v.lastStep) {
+    sound.transport(v.kind,step,decks.some(q=>inPoly(v.x,v.z,q.poly)));
+    v.lastStep=step;
+  }
+  v.orbit=Math.max(0,v.orbit-dt);
+  if(!v.orbit && (Math.abs(v.speed)>1||control.steer)) {
+    const diff=riderHeading(v)-Math.PI/2-cam.yaw+(v.half ? .38 : 0);
+    cam.yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(1-Math.exp(-dt*3));
+  }
+  const bearing=v.free?0:Math.atan2(v.spec.goal[1]-v.z,v.spec.goal[0]-v.x)-cam.yaw-Math.PI/2;
+  const status=$('#ride-status');
+  const label=v.free?v.name:v.complete?v.spec.done:v.spec.objective;
+  if(status.querySelector('strong').textContent!==label) {
+    status.querySelector('strong').textContent=label;
+    if(v.complete) try {localStorage.setItem('qm-trip-'+v.kind,'done')} catch {}
+  }
+  const hint=v.blocked?'Steer away or reverse':v.free?(v.owner?'On loan · '+voice(v.spec.scene,v.owner)[0]:'Free to explore'):v.complete?'Free to explore':Math.round(distance/55)+' m to go';
+  if(status.querySelector('small').textContent!==hint) status.querySelector('small').textContent=hint;
+  const text=standBeside(v)?v.spec.leave:v.free?'Return to start':boat?'Return to dock':'Return to start';
+  if($('#leave-ride').textContent!==text) $('#leave-ride').textContent=text;
+  if($('#bearing').textContent!==(v.complete?'✓':'↑')) $('#bearing').textContent=v.complete?'✓':'↑';
+  $('#bearing').style.transform='rotate('+(v.complete?0:-bearing)+'rad)';
+}
+function bindActivities() {
+  const menu=$('#rides');
+  const select=$('#fleet-scene');
+  for(const [i,id] of places.entries()) select.add(new Option(names[i],id));
+  select.onchange=async()=>{
+    const id=select.value;
+    if(S.city && isCity(id)) {showFleet(id);return}
+    menu.close();
+    if(riding()) leaveVehicle(true);
+    trip.cancel();stopWalking();
+    await cross(id,null);
+    cam.p=cam.pTarget=1;cam.snap=true;
+    $('#activities').click();
+    select.scrollIntoView({block:'nearest'});
+  };
+  $('#activities').onclick=()=>{
+    if(changing || chat?.open) return;
+    for(const button of menu.querySelectorAll('[data-ride]')) {
+      try{button.classList.toggle('done',localStorage.getItem('qm-trip-'+button.dataset.ride)==='done')}catch{}
+    }
+    input.keys.clear();input.run=false;input.stick=[0,0];showRun();
+    showFleet();menu.showModal();
+  };
+  $('#rides-close').onclick=()=>menu.close();
+  for(const button of menu.querySelectorAll('[data-ride]')) button.onclick=()=>chooseRide(button.dataset.ride);
+  $('#mount').onclick=()=>requestRide(nearbyRide());
+  $('#leave-ride').onclick=()=>leaveVehicle();
+  $('#horse-run').onclick=()=>{vehicle.run=!vehicle.run;vehicle.fast=false;updateRideUI()};
+  $('#boost').onclick=()=>{vehicle.fast=!vehicle.fast;vehicle.run=false;updateRideUI()};
+}
 
 function showRun() {
+  if(riding()) updateRideUI();
   $('#run').setAttribute('aria-pressed',String(input.sprint || input.run));
 }
 function perform(action) {
+  if(riding()) return;
   if (portraitItem || compare?.picking || chat?.open || changing || inspection ||
       q_drama?.cine || $('#journal').open || $('#comparison').open) return;
   if(!cam.pTarget) { cam.held=false; stepIn(); flatLabel(); }
@@ -2757,18 +3272,44 @@ function perform(action) {
   }
 }
 function bindInput() {
+  const openMap=$('#map-open');
+  openMap.disabled=!S.city;
+  if(S.city) bindAtlas(()=>{
+    if(changing || chat?.open || compare?.picking) return;
+    input.keys.clear();input.run=false;input.stick=[0,0];
+    const sh=world.bridge.sh;
+    const deck=[[0,0],[sh.L,0],[sh.L,sh.W],[0,sh.W]].map(([s,off])=>{
+      const [x,,z]=sh.at(s,off,0);return [x,z];
+    });
+    return {scene:SCENE,city:S.city,x:P0.x,z:P0.z,blocks:blockers,decks:[...decks,{poly:deck}],
+      trunks:world.street.trunks,vehicles:[...fleet.values()],route:trip.path,mounted:riding()};
+  },id=>trip.walkTo(id));
   for(const action of ['run','jump','bow']) {
     $('#'+action).addEventListener('click',e=>{
       perform(action);
       if(e.detail) e.currentTarget.blur();
     });
   }
-  $('#boat-view').hidden = !world.boat?.frame;
+  $('#boat-view').hidden = SCENE!=='bridge' || !world?.boat?.frame;
   $('#boat-view').addEventListener('click', () => {trip?.cancel();inspectBoat(!inspection)});
   const keys = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowUp: 'up', w: 'up', W: 'up', ArrowDown: 'down', s: 'down', S: 'down' };
   const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
   addEventListener('keydown', e => {
-    if (compare?.picking || chat?.open || changing || $('#journal').open || $('#comparison').open) return;
+    if($('#atlas').open) {
+      if(e.key.toLowerCase()==='m' && !e.repeat) $('#atlas').close();
+      return;
+    }
+    if (compare?.picking || chat?.open || changing || $('#journal').open || $('#comparison').open || $('#rides').open) return;
+    if(!typing(e) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) {
+      if(e.key.toLowerCase()==='m') {openMap.click();return}
+      const use=e.key.toLowerCase()==='f';
+      if(riding() && vehicle.kind==='horse' && e.key.toLowerCase()==='r') {
+        e.preventDefault();$('#horse-run').click();return;
+      }
+      if(riding() && (use || e.key==='Escape')) {e.preventDefault();leaveVehicle();return}
+      if(use && nearbyRide()) {e.preventDefault();requestRide(nearbyRide());return}
+    }
+    if(riding() && ['e','q'].includes(e.key.toLowerCase())) return;
     if (e.key === 'Escape') inspectBoat(false);
     if (e.key.toLowerCase()==='e' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e)) {
       chat?.talk(); return;
@@ -2807,6 +3348,7 @@ function bindInput() {
     if (!drag) return;
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x, e.clientY - drag.y));
     const kx = 5.5 / Math.max(innerWidth, 600);
+    if(riding()) vehicle.orbit=2.6;
     cam.yaw = drag.yaw - (e.clientX - drag.x) * kx;
     cam.pitch = clamp(drag.pitch + (e.clientY - drag.y) * kx * .8, rad(7), rad(72));
   });
@@ -2814,7 +3356,8 @@ function bindInput() {
     // a tap, not a drag: walk to the spot on the ground
     if (!inspection && e.type === 'pointerup' && drag && pts.size === 1 && drag.moved < 7 && performance.now() - drag.t < 450 && cam.p > .85 && lastView) {
       const hit = !compare?.tap(e.clientX,e.clientY,projectSubject) && !chat?.tap(e.clientX,e.clientY) && pickGround(lastView, e.clientX, e.clientY);
-      if (hit) { trip?.cancel(); P0.target = hit; P0.stuck = 0; tapMark = { at: hit, t: performance.now(), ok: ground(hit[0], hit[1]) !== null }; }
+      if(hit && riding()) vehicle.target=hit;
+      else if (hit) { trip?.cancel(); P0.target = hit; P0.stuck = 0; tapMark = { at: hit, t: performance.now(), ok: ground(hit[0], hit[1]) !== null }; }
     }
     pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) drag = null;
   };
@@ -2860,7 +3403,8 @@ function flatLabel() {
 function setupPorter() {
   const W = S.walk || {}, sh = world.bridge?.sh;
   // Leave room for the sack carrier who crosses the original start.
-  if (MORNING && SCENE==='grain') placePorter(27724,699);
+  if(S.city && SCENE!=='bridge') placePorter(...S.city.locations.find(p=>p.id===SCENE).home);
+  else if (MORNING && SCENE==='grain') placePorter(27724,699);
   else if (Array.isArray(W.start)) placePorter(...groundAt(...W.start));
   else if (sh) { const p = sh.at(sh.L * .22, sh.W / 2, 0); placePorter(p[0], p[2]); }
   const d = W.facing ? (([du, dv]) => { const dz = -dv / S.map.s; return [du - S.map.a * dz, dz]; })(W.facing) : sh && !Array.isArray(W.start) ? sh.b : [-1, 0];
@@ -2869,6 +3413,11 @@ function setupPorter() {
 // the page round the view: its title, seal, way back, notes; and the Watch button only where there is something to watch
 function setupPage() {
   const Pg = S.page || {};
+  const join=$('#city-link');
+  join.hidden=!!S.city;
+  join.href='world.html?scene='+SCENE;
+  $('#travel .lede').textContent=S.city?'All seven places share one road. Choose a destination to walk there, or take over with the movement keys.':'Follow the road in either direction. Choose a stop to walk there, or steer to take over.';
+  document.body.classList.toggle('city',!!S.city);
   if (Pg.en) document.title = `${Pg.zh} · ${Pg.en}`;
   if (Pg.description) document.querySelector('meta[name="description"]')?.setAttribute('content', Pg.description);
   if (Pg.label) canvas.setAttribute('aria-label', Pg.label);
@@ -2879,12 +3428,16 @@ function setupPage() {
   if (Pg.loader) { $('#loader .seal').textContent = Pg.loader[0]; $('#loader p').textContent = Pg.loader[1]; }
   if (Pg.text) { const a = $('#about-text'); a.replaceChildren(...Pg.text.map(s => { const p = document.createElement('p'); p.textContent = s; return p; })); }
   if(!PAINTED) {
+    const travel=document.createElement('p');
+    travel.textContent='Open Activities to find a horse, cart or moored boat in any district. On foot, press F near a blue dot to take control, or a gold dot to ask the owner. You can also ask in conversation. Use W/S to go forward or reverse and A/D to steer. Hold Shift for speed. Press F again to leave, or return to the dock from open water.';
+    $('#about-text').append(travel);
     const hint=document.createElement('p');
     hint.textContent='Tap a speech bubble or press E to talk. The conversations are imagined. Open Journey to walk between districts or follow a story. Compare pairs the 3D view with details from the scroll.'+
       (SCENE==='bridge'?' Ask the boatman in blue near the foot of the bridge to point you to the tea seller.':'');
     $('#about-text').append(hint);
   }
   $('#watch').hidden = !S.drama;
+  $('#boat-view').hidden=SCENE!=='bridge' || !world?.boat?.frame;
 }
 async function start() {
   window.__world = { ready: false };
@@ -2915,7 +3468,14 @@ async function start() {
   bindNotes();
   addEventListener('resize',()=>{resize();setupMap()});
   bindInput();
-  if (params.get('compare') && compare) { cam.p=cam.pTarget=1; cam.snap=true; }
+  if(trip) bindActivities();
+  const activity=params.get('activity');
+  if(trip && fleet.has('route-'+activity)) chooseRide(activity);
+  else if(S.city && (params.has('walk') || ['gate','tavern','end'].includes(SCENE)) && !params.has('flat') && !params.has('meet') && !params.has('portrait')) {
+    cam.p=cam.pTarget=1;cam.snap=true;cam.yaw=rad(90);cam.pitch=rad(21);
+    cam.dist=1120*Math.max(1,.83*innerHeight/innerWidth);flatLabel();
+  }
+  else if (params.get('compare') && compare) { cam.p=cam.pTarget=1; cam.snap=true; }
   else if (params.has('boat') && world.boat?.frame) { inspectBoat(true); cam.p = 1; }
   else if (params.has('meet') && world.street) {
     cam.p=cam.pTarget=1; cam.dist=S.walker.height*Math.max(4.6,3.5*innerHeight/innerWidth);
@@ -2975,18 +3535,30 @@ async function start() {
       if ('yaw' in o) cam.yaw = HOME.yaw + rad(o.yaw); if ('pitch' in o) cam.pitch = rad(o.pitch); if ('dist' in o) cam.dist = o.dist;
       if ('phase' in o) P0.phase = o.phase; if ('focus' in o) cam.focus = o.focus; cam.snap = true; cam.eff = undefined;
     },
+    vehicles:()=>[...fleet.values()].map(({id,name,x,z,angle,owner,kind,active,detached,spec})=>({id,name,x,z,angle,owner,kind,active,detached,district:spec.scene})),
     bodies: () => bodies, walker: () => ({...P0}),
     sound, ground: (x, z) => ground(x, z), pick: (cx, cy) => lastView && pickGround(lastView, cx, cy),
     project: p => { const m = lastView.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; return [(x / w * .5 + .5) * innerWidth, (.5 - y / w * .5) * innerHeight]; },
     bridgeAt: (s, off) => { const sh = world.bridge.sh; return sh.at(s, off, sh.deck(s)); }, groundAt: (u, v) => groundAt(u, v),
     drama: (cine = false, at = 0) => { played = true; q_drama = null; startDrama(cine); q_drama.from = at; },
-    info: () => ({ scene: SCENE, studies:[...(world.studies?.keys()||[])], quality:quality.mode, market:world.market?.length||0, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
+    info: () => ({ scene: SCENE,city:!!S.city,detail:S.city?[...S.city.stream.ready]:[], studies:[...(world.studies?.keys()||[])], quality:quality.mode, market:world.market?.length||0, L: world.bridge?.sh.L, centre: CENTRE, reach: REACH, home: { yaw: HOME.yaw * 180 / Math.PI, pitch: HOME.pitch * 180 / Math.PI }, boat: world.boat && { crew: world.boat.crewCount || 0, mid: world.boat.mid, n: world.boat.mesh.n, st0: world.boat.st[0], stN: world.boat.st[world.boat.st.length - 1], top: world.boat.top } }),
   });
   requestAnimationFrame(now => {
     last=t0=now; document.body.classList.add('ready'); frame(now);
-    if(compare && params.get('compare')) compare.open(params.get('compare'));
+    if(riding()) return;
+    if(trip && S.city && params.has('walk')) {
+      trip.walkTo(params.get('walk'));
+      const url=new URL(location.href);
+      url.searchParams.delete('walk');
+      history.replaceState(null,'',url);
+    }
+    else if(compare && params.get('compare')) compare.open(params.get('compare'));
     else if(trip && params.has('story')) trip.quest.open();
     else if(trip && params.has('journey')) $('#journey').click();
+    else if(trip && params.has('fleet')) {
+      $('#activities').click();
+      $('#fleet-head').scrollIntoView({block:'center'});
+    }
   });
 }
 
@@ -3031,7 +3603,7 @@ async function cross(id,side) {
     flatLabel();
     const url=new URL(location.href);
     url.searchParams.set('scene',id);
-    for(const key of ['meet','portrait','boat','river','flat','porter','journey','story','compare']) url.searchParams.delete(key);
+    for(const key of ['meet','portrait','boat','river','flat','porter','journey','story','compare','activity','fleet']) url.searchParams.delete(key);
     history.replaceState(null,'',url);
     sound.district();
   } catch(error) {
@@ -3047,7 +3619,30 @@ async function cross(id,side) {
     curtain.hidden=true;
   }
 }
+async function loadCity(id) {
+  const parts=Object.fromEntries(await Promise.all(cityIds.map(async district=>{
+    const r=await fetch('assets/world/'+district+'/scene.json',{cache:'no-cache'});
+    if(!r.ok) throw Error('Missing '+district);
+    return [district,await r.json()];
+  })));
+  const S=joinCity(parts,id);
+  const jobs=[['paint'],['paint2'],['masks'],['tone',null,null,{mip:false}],
+    ['depth',null,null,{nearest:true,mip:false}],['silk',null,null,{repeat:true}],['water',null,null,{repeat:true}]];
+  const raw={premultiplyAlpha:'none',colorSpaceConversion:'none'};
+  const bridgeJobs=[['face',S.bridge.face.file,null,{}],['soffit',S.bridge.soffit_tex.file,null,{repeat:true}],['deck',S.bridge.deck_tex.file,null,{repeat:true}]];
+  jobs.push(...bridgeJobs);
+  const [textures,silk,materials,studies,water,bridgeTextures]=await Promise.all([
+    cityTextures(parts,bitmap),bitmap('assets/world/tavern/silk.webp'),
+    Promise.all(['wood','stone','tile','linen'].map(k=>bitmap('assets/materials/'+k+'.png',raw))),
+    BLENDER?Promise.all(cityIds.map(d=>loadStudies(d,parts[d]))):[],
+    bitmap('assets/world/bridge/'+S.water.file),Promise.all(bridgeJobs.map(([,name])=>bitmap('assets/world/bridge/'+name)))
+  ]);
+  const models=new Map(studies.flat());
+  fitLandmarks(models);
+  return {S,jobs,bmps:[...textures,silk,water,...bridgeTextures,...materials],studies:models};
+}
 async function loadDistrict(id) {
+  if(connected && isCity(id)) return loadCity(id);
   const base='assets/world/'+id;
   const r=await fetch(base+'/scene.json',{cache:'no-cache'});
   if(!r.ok) throw Error('Missing district '+id);
@@ -3097,28 +3692,36 @@ function install(pack,side) {
   }
   world=buildWorld(studies);
   if(studies.size) world.studies=studies;
-  if(MORNING) world.market=districtMarket(SCENE,studies,world,S.bank);
+  if(S.city) {
+    world.city=true;
+    const current=world;
+    S.city.stream=cityStream(gl,tex,bitmap,()=>world===current);
+    if(MORNING) world.market=cityIds.flatMap(id=>districtMarket(id,studies,world,S.bank).map(item=>Object.assign(item,{district:id})));
+  } else if(MORNING) world.market=districtMarket(SCENE,studies,world,S.bank);
   setupHome();
   gl.uniform3fv(U.uHome, HOME.dir);
   setupGround();
-  if (DAYLIGHT) world.horizon=buildHorizon(G,CENTRE,SCENE,S.bank);
+  if (DAYLIGHT) world.horizon=buildHorizon(G,CENTRE,S.city?'city':SCENE,S.bank,flooded);
   if (DAYLIGHT) {
     gl.activeTexture(gl.TEXTURE5);
     world.festival=festival(G,S);
     gl.uniform2fv(U.uFieldCenter,CENTRE);
-    world.land=landscape(G,SCENE,S,world,CENTRE,mulberry(319));
+    gl.uniform1f(U.uFieldWidth,S.city?40960:5120);
+    world.land=landscape(G,S.city?'city':SCENE,S,world,CENTRE,mulberry(319));
   }
-  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], CENTRE, Math.max(1600, REACH + 770),world.market);
-  gl.uniform2f(U.uCenter, ...(world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE));
   setupPorter();
+  G.bakeSun([world.land?.posts,world.land?.stones,world.land?.reeds,world.street?.displays,...(world.street?.trees.map(t=>t.mesh) || []), world.bridge?.blender || world.bridge?.deckTop, world.timbers, ...world.models.flatMap(m => m.studyHall ? [m.studyHall.mesh] : [m.mesh, m.plain])], S.city?[P0.x,P0.z]:CENTRE, S.city?4250:Math.max(1600, REACH + 770),world.market);
+  world.fogCenter=world.bridge ? (m => [m[0], m[2]])(world.bridge.sh.at(world.bridge.sh.L / 2, 0, 0)) : CENTRE;
+  station();
+  subjects=[];
   const offset={gate:[-270,114,5],tavern:[-155,82,210],grain:[44,-22,-275],
     road:[-112,-28,-40],willow:[45,40,172],end:[310,50,292]}[SCENE];
-  if(MORNING && offset) world.opening={offset,x:P0.x,z:P0.z,wide:Math.min(1540,cam.dist)};
+  if(MORNING && offset && !S.city) world.opening={offset,x:P0.x,z:P0.z,wide:Math.min(1540,cam.dist)};
   chat=null;
-  $('#boat-view').hidden=!world.boat?.frame;
+  $('#boat-view').hidden=SCENE!=='bridge' || !world?.boat?.frame;
   if(world.street) {
     $('#explore').hidden=false;
-    trip??=journey(P0,cam,ground,cross,()=>{
+    trip??=journey(P0,cam,routeGround,cross,()=>{
       stopWalking();inspectBoat(false);endDrama();
       if(!$('#note').hidden) closeNote();
       $('#about').hidden=true;
@@ -3127,7 +3730,42 @@ function install(pack,side) {
     const id=residents[places.indexOf(SCENE)], sh=world.bridge?.sh;
     const witness=S.people?.find(p=>p.sprite===id);
     const position=witness ? sh.at(witness.s,sh.W*witness.w,sh.deck(witness.s)) : S.trees.find(t=>t.id===id).p.slice();
-    trip.setup(SCENE,position,S.walker.height,side);
+    if(S.city) for(const p of S.city.locations) {
+      const npc=residents[places.indexOf(p.id)];
+      if(p.id==='bridge') {
+        const witness=S.people.find(a=>a.sprite===npc);
+        p.contact=sh.at(witness.s,sh.W*witness.w,sh.deck(witness.s));
+        const home=sh.at(sh.L*.22,sh.W/2,S.bank);
+        p.home=[home[0],home[2]];
+      } else p.contact=S.trees.find(t=>t.id===npc && t.district===p.id).p;
+    }
+    trip.setup(SCENE,position,S.walker.height,side,S.city?.locations);
+    setupChat();
+  }
+  if(S.city) {
+    for(const id of cityIds) if(S.city.parts[id].crowd) setupCrowd(S.city.parts[id],id);
+    setupCrowd({bank:S.bank,crowd:{...S.city.parts.gate.crowd,n:36,
+      lanes:roads.map(path=>({path,width:205}))}},'roadside');
+  } else if(S.crowd) setupCrowd(S,SCENE);
+  setupWalks();
+  if(S.city||SCENE==='road') walking.trees.delete(S.trees.findIndex(t=>t.id==='driver' && (!t.district || t.district==='road')));
+  setupPois();resize();setupMap();
+}
+function enterCity(id) {
+  if(SCENE===id) return;
+  SCENE=id;
+  const part=S.city.parts[id];
+  S.page=part.page;S.pois=part.pois;S.home=part.home;S.sound=part.sound;S.drama=part.drama;
+  setupPage();setupPois();trip.enter(id);setupChat();
+  sound.district();
+  if(!$('#note').hidden) closeNote();
+  const url=new URL(location.href);
+  url.searchParams.set('scene',id);
+  for(const k of ['compare','activity','meet','fleet','journey','story']) url.searchParams.delete(k);
+  history.replaceState(null,'',url);
+}
+function setupChat() {
+    const sh=world.bridge?.sh;
     // Test the sightline to the speaker and the short route from the player.
     const blocked=([x,y,z],eye)=>{
       for(const [u,h,v] of [eye,[P0.x,P0.y+.8*S.walker.height,P0.z]]) {
@@ -3151,29 +3789,34 @@ function install(pack,side) {
     };
     chat=conversations(SCENE,cam,P0,S.walker.height,REDUCED,blocked,()=>{
       trip.cancel(true); stopWalking();
-    },visit,(event,pos)=>sound.trade(event,pos),speech,trip);
-  }
-  if(S.crowd) setupCrowd();
-  setupWalks();
-  // The drover waits for visitors while the rest of the train walks past.
-  if(SCENE==='road') walking.trees.delete(S.trees.findIndex(t=>t.id==='driver'));
-  setupPois(); resize(); setupMap();
+    },visit,(event,pos)=>sound.trade(event,pos),speech,trip,{list:[...fleet.values()],take:mountVehicle});
 }
 let compare,subjects=[],portraitItem,lastClock=0;
 async function getSubjects() {
   const life=await fetch('life/world-'+SCENE+'.json').then(r=>r.json());
-  return catalogue(SCENE,S,world,life,subjects);
+  const local=S.city && SCENE!=='bridge'?{boats:[]}:world;
+  const items=catalogue(SCENE,S.city?.parts[SCENE]||S,local,life,subjects.filter(a=>!a.district || a.district===SCENE));
+  return S.city?[...alignedViews(P0.x,P0.z),...items]:items;
 }
 function projectSubject({center,size}) {
   const [x,y,z]=center,m=lastView.vp,w=m[3]*x+m[7]*y+m[11]*z+m[15];
   const [u,v]=window.__world.project(center);
   return [u,v,innerHeight*size/(w*(innerWidth<innerHeight?1.86:1.38))];
 }
-function photograph(item,target,zoom) {
+async function photograph(item,target,zoom,current) {
+  if(item.survey) {
+    const [x,y]=item.box,size=item.size/zoom;
+    const u=x+item.size/2,v=y+item.size*.4;
+    await Promise.all(S.city.stream.near(u,item.size/2));
+    if(!current()) return;
+    const ratio=Math.max(1.25,canvas.width/canvas.height);
+    const half=size*.4*ratio,hh=size*.4*Math.max(1,1.25*canvas.height/canvas.width);
+    item={...item,frame:[u-half,v-hh,u+half,v+hh]};
+  }
   const saved={...cam},view=lastView;
   const w=canvas.width,h=canvas.height,crop=Math.min(w/1.25,h);
   const fov=rad(w<h?50:38);
-  const actor=subjects.find(a=>(a.source||a.npc)===item.key);
+  const actor=subjects.find(a=>(a.source||a.npc)===item.key && (!a.district||a.district===SCENE));
   const close=item.group==='People and street life';
   const building=S.models.find(m=>m.id===item.key);
   const shop=building?.arch?.style==='shop' || (SCENE==='grain' && ['tea-shed','upper-shed','hall'].includes(item.key));

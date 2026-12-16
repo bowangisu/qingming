@@ -2,7 +2,9 @@
 // the walkable outlines alone. Only the relief outside each shoreline moves.
 import { sculpture } from './street.js';
 
-const trails={
+export const trails={
+  city:[[[140,320],[1180,45],[1750,80],[2560,60],[3470,66],[4510,-35],[5510,-45],[6540,-75],[7400,-75],[8050,-165],[9210,-135]],
+    [[1840,1460],[1880,150],[1680,-1050]],[[3200,1470],[3100,450],[3160,-1150]],[[4480,1700],[4440,340],[4620,-1230]]],
   bridge:[
     [[15900,-220],[17470,-130],[18160,-330],[19350,-320],[20900,-520]],
     [[18020,-370],[18290,150],[18410,625]],
@@ -18,6 +20,14 @@ const trails={
   gate:[[[4530,-440],[5840,-180],[6560,-74],[7360,-74],[7930,-150],[9180,-115]]],
   end:[[[0,520],[940,100],[1720,136],[2380,106],[3380,62]],[[1810,1350],[1890,160],[1600,-1130]]]
 };
+// Streets between the measured districts, shared by pedestrians and the ground wash.
+export const roads=[
+  [[9210,-135],[10200,60],[11620,275],[12840,100],[14400,10],[15600,-170],[16500,-160]],
+  [[21000,2010],[22200,1990],[22900,1910],[23900,1250],[24900,940],[25900,865]],
+  [[31000,664],[32000,800],[33100,965],[34500,800]]
+];
+trails.city.push(...trails.bridge,...trails.grain,...trails.willow,...trails.road,...roads,
+  [[20820,2180],[21000,2010]],[[34500,800],[35100,1020]]);
 const tau=Math.PI*2;
 const mix=(a,b,t)=>a+(b-a)*t;
 const near=(x,z,[a,b])=>Math.hypot(x-a,z-b);
@@ -25,12 +35,12 @@ const sat=x=>Math.min(1,Math.max(0,x));
 
 // A single small mask for grass, worn earth and the two wheel ruts. Its
 // feathered margins get broken up by the same wash as the ground shader.
-function pathMask(G,paths,center,trees,edges) {
+function pathMask(G,paths,center,trees,edges,city) {
   const sheet=document.createElement('canvas');
-  sheet.width=sheet.height=1024;
+  sheet.width=city?4096:1024;sheet.height=1024;
   const ctx=sheet.getContext('2d');
-  ctx.fillStyle='#000'; ctx.fillRect(0,0,1024,1024);
-  ctx.scale(.2,.2); ctx.translate(2560-center[0],2560-center[1]);
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,sheet.width,1024);
+  ctx.scale(city ? .1 : .2,.2); ctx.translate((city?20480:2560)-center[0],2560-center[1]);
   ctx.lineCap='round';ctx.lineJoin='round';
   ctx.globalCompositeOperation='lighter';
   function line(points,width,color) {
@@ -61,7 +71,7 @@ function pathMask(G,paths,center,trees,edges) {
 export function landscape(G,scene,S,world,center,random) {
   const paths=trails[scene], edges=world.edges||[], B=S.bank;
   const trunks=world.street.trunks.map(({root:[x,,z]})=>[x,z]);
-  const field=pathMask(G,paths,center,trunks,edges);
+  const field=pathMask(G,paths,center,trunks,edges,S.city);
   const cover=sculpture(), stakes=sculpture(), foliage=sculpture();
   const vertices=[], indices=[],shore=[],waves=[],drift=[];
   // A separate stream keeps foliage placement and the original bank intact.
@@ -115,8 +125,21 @@ export function landscape(G,scene,S,world,center,random) {
     for(let k=0;k<len;k+=range(39,127)) {
       const t=k/len, off=pick([-1,1])*range(96,223);
       const a=mix(x,u,t)+(z-v)*off/len,b=mix(z,v,t)+(u-x)*off/len;
-      if(near(a,b,center)>2350 || S.river && inside(a,b,S.river)) continue;
+      if((!S.city && near(a,b,center)>2350) || (S.river && inside(a,b,S.river)) || (S.city && inside(a,b,edges[2]))) continue;
       patch(a,b,range(13,61),scene==='road'||scene==='willow'?12:4);
+    }
+  }
+
+  // Thin planted verges in the open fields, leaving the rural path and
+  // the far bank of the stream clear of buildings.
+  if(S.city) for(const [x,z,len,tilt] of [
+    [31240,-830,1480,.12],[31840,-485,1210,.04],[33070,-870,1780,.1],
+    [33350,-530,1210,.1],[31570,1990,1180,-.06],[32890,2110,1710,.07],
+    [34240,1760,1270,.16],[34870,-721,1280,-.08]
+  ]) {
+    for(let d=0;d<len;d+=range(21,54)) {
+      const u=x+d,v=z+d*tilt+range(-13,13);
+      if(!inside(u,v,edges[2])) patch(u,v,26,4);
     }
   }
 
@@ -139,13 +162,13 @@ export function landscape(G,scene,S,world,center,random) {
     let last=-1;
     for(let i=1;i<stations.length-1;i++){
       const [x,z,s]=stations[i],a=stations[i-1],b=stations[i+1];
-      if(near(x,z,center)>3150) {last=-1;continue;}
+      if(S.city ? Math.abs(z)>3000 || x>37900 : near(x,z,center)>3150) {last=-1;continue;}
       const len=near(b[0],b[1],a)||1, nx=(a[1]-b[1])/len,nz=(b[0]-a[0])/len;
       const at=(d,h,along=0)=>[x+nx*d+nz*along,h,z+nz*d-nx*along];
       const approach=S.bridge && S.bridge.feet.some(p=>near(x,z,p)<299);
-      const wharf=scene==='grain'?sat((Math.abs(x-27650)-360)/180):
+      const wharf=scene==='grain'||S.city && x>25300 && x<30500?sat((Math.abs(x-27650)-360)/180):
         sat((Math.min(near(x,z,[19215,1780]),near(x,z,[18400,650]))-185)/233);
-      const stream=scene==='road';
+      const stream=scene==='road'||S.city && x>31500;
       const wild=stream?1:approach?0:sat(.39+.51*Math.sin(s*.009)+.36*Math.sin(s*.021))*wharf;
       const bulge=stream?23+8*Math.sin(s*.033)+range(-4,5):wild*(68+29*Math.sin(s*.032)+range(-9,10)),rim=range(2,6)+wild*range(3,17);
       const height=B+range(1,4)+wild*range(0,11);
@@ -168,7 +191,7 @@ export function landscape(G,scene,S,world,center,random) {
         if(last>=0 && j) indices.push(last+j-1,base+j-1,base+j,base+j,last+j,last+j-1);
       }
       last=base;
-      if(near(x,z,center)>2410) continue;
+      if(!S.city && near(x,z,center)>2410) continue;
       const endOfBridge=stream ? Math.abs(x-36208)<212 && Math.abs(z-254)<97 : S.bridge && S.bridge.feet.some(p=>near(x,z,p)<105);
       const green=.47+.38*Math.sin(s*.041)+.17*Math.sin(s*.113);
       if(!endOfBridge && green>.42) {
@@ -243,13 +266,18 @@ export function landscape(G,scene,S,world,center,random) {
   // Leave room behind the new eaves. The distant painted houses should
   // never project through the solid, walkable market.
   const backdrop=world.market?.filter(m=>m.key==='shop-4'||m.key==='riverside'||m.key==='rampart');
-  for(let i=0;i<63;i++) {
+  // Place the near skyline beyond the playable banks (-1160 to 2730).
+  // The two river mouths stay open, with quieter, wooded farm edges east
+  // of the landing. All of these silhouettes share one static mesh.
+  const outsideWater=(x,z)=>!inside(x,z,edges[2]) && !inside(x,z,S.river);
+  for(let i=0;i<(S.city?156:63);i++) {
     const f=tau*i/63+range(-.045,.045);
     const dist=beyond+range(0,720);
-    const x=center[0]+dist*Math.cos(f),z=center[1]+dist*Math.sin(f);
-    if(S.river && inside(x,z,S.river)) continue;
+    const x=S.city ? Math.floor(i/2)*490+range(-130,130) : center[0]+dist*Math.cos(f);
+    const z=S.city ? i%2?range(3040,3500):range(-2030,-1490) : center[1]+dist*Math.sin(f);
+    if(S.city ? ![x-240,x,x+240].every(u=>outsideWater(u,z)) : S.river && inside(x,z,S.river)) continue;
     if(backdrop?.some(({center:[u,,v],radius})=>Math.hypot(x-u,z-v)<radius+100)) continue;
-    if(!rural && random()<.47) house(x,z);
+    if(!rural && random()<(S.city && x>29000 ? .12 : .47)) house(x,z);
     else {
       for(let j=0;j<3;j++) grove(x+range(-100,100),z+range(-66,66),range(139,385));
     }
@@ -288,13 +316,14 @@ function inside(x,z,polygon) {
 
 export const earthShader=`
 uniform vec2 uFieldCenter;
+uniform float uFieldWidth;
 vec3 earth(vec3 pigment) {
   vec2 p=vPos.xz;
   float grain=noise(p*.39);
   float stain=fbm(p*.014);
   float flecks=noise(p*.118);
   vec2 warp=vec2(stain-.5,noise(p*.024)-.5);
-  vec3 paths=texture(uTex,.5+(p-uFieldCenter+warp*29.)/5120.).rgb;
+  vec3 paths=texture(uTex,.5+(p-uFieldCenter+warp*29.)/vec2(uFieldWidth,5120.)).rgb;
   float worn=smoothstep(.08,.94,paths.r+.37*warp.x);
   float grass=smoothstep(.32,.87,.62*paths.g+stain+.18*flecks-.45*worn);
   vec3 dirt=mix(pigment,vec3(.727,.599,.435),.24*worn);

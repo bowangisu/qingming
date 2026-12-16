@@ -252,11 +252,11 @@ export function drawSky(G,view,aspect) {
 
 // Impressions of the city beyond the traced region. Separate rings give
 // the rooftops and groves parallax without extending the walking map.
-export function buildHorizon(G, [cx,cz], scene, bank) {
+export function buildHorizon(G, [cx,cz], scene, bank, water) {
   const vertices=[], indices=[];
   let seed=518;
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const rural=scene==='road'||scene==='willow', tau=2*Math.PI;
+  const scroll=scene==='city', tau=2*Math.PI;
   function band(low,high,tone,layer) {
     const start=vertices.length/8, n=low.length;
     for(let i=0;i<n;i++) {
@@ -267,14 +267,19 @@ export function buildHorizon(G, [cx,cz], scene, bank) {
     }
   }
   for (let layer=0;layer<2;layer++) {
-    const count=layer?95:82;
+    // The continuous world spans a long strip. Follow both long edges
+    // instead of surrounding only the middle of the scroll with silhouettes.
+    const count=scroll?172:layer?95:82;
     for(let i=0;i<count;i++) {
       const a=tau*(i+.64*random())/count, c=Math.cos(a), s=Math.sin(a);
       const radius=3120+layer*1520+random()*876;
-      const x=cx+radius*c, z=cz+radius*s;
+      const x=scroll ? -1200+Math.floor(i/2)*478+random()*310 : cx+radius*c;
+      const z=scroll ? (i%2?4100:-2570)+(i%2?1:-1)*(layer*1270+random()*630) : cz+radius*s;
+      if(scroll && (water(x,z) || water(x-240,z) || water(x+240,z))) continue;
+      const rural=scene==='road'||scene==='willow'||scroll && x>29000;
       if (scene==='bridge' && z>330 && z<1940 && !layer) continue;
       if (scene==='grain' && z<440) continue;
-      const at=(u,h,v)=>[x-s*u+c*v,bank+h,z+c*u+s*v];
+      const at=(u,h,v)=>scroll?[x+u,bank+h,z+v]:[x-s*u+c*v,bank+h,z+c*u+s*v];
       // Paired rows of hip roofs and occasional multi-storey towers.
       const tiered=!rural && (layer ? i%26===6 : i===28||i===64);
       if (tiered || random()>(rural ? .82 : .43)) {

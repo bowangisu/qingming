@@ -1,6 +1,7 @@
 import { neighbors } from './neighbors.js';
 import { roles, storyScripts } from './stories.js';
 import { teaRound, teaLines } from './tea.js';
+import { loanLines } from './fleet.js';
 
 // A role owns its own clips. Only the actual quest witnesses receive
 // the extra lines for deliveries, trades and story chapters.
@@ -30,7 +31,7 @@ const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const get=id=>document.getElementById(id);
 const blend=(a,b,t)=>a+(b-a)*t;
 
-export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,sound,dialogue,trip) {
+export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,sound,dialogue,trip,loans) {
   const tea=teaRound(scene,walk,sound,trip);
   const prompt=get('talk'), label=get('talk-label'), mark=get('speaker-mark');
   const cycle=get('cycle-speaker');
@@ -38,7 +39,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
   const visits=trip.save.met??={};
   const met=new Set(visits[scene]), delays=new Map();
   let nearby=[], selected=null, active=null, lastTime=0, returning=null;
-  const role=a=>voice(scene,a.npc);
+  const role=a=>voice(a.district||scene,a.npc);
 
   function option(text,fn,activity=false) {
     const button=document.createElement('button');
@@ -46,6 +47,18 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     button.type='button'; button.textContent=text;
     button.addEventListener('click',fn);
     choices.append(button);
+  }
+  function permission(v) {
+    const [text,zh]=loanLines[v.owner];
+    active.spoke=lastTime;
+    active.duration=text.length*.055;
+    words.textContent=text;
+    dialogue.say(role(active)[0],{},text,zh);
+    choices.replaceChildren();
+    option(v.spec.enter+' · '+v.name,()=>{end();loans.take(v)},true);
+    option('No, thank you',end);
+    panel.scrollTop=0;
+    choices.firstElementChild.focus({preventScroll:true});
   }
   function page(index,reply,next) {
     active.spoke=lastTime;
@@ -56,6 +69,8 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     active.duration=Math.min(5,words.textContent.length*.055);
     choices.replaceChildren();
     trip.quest.offer(active.npc,option,line=>page(0,line),end);
+    for(const v of loans?.list||[]) if(v.owner===active.npc && v.spec.scene===scene)
+      option('May I borrow the '+v.name.toLowerCase()+'?',()=>permission(v),true);
     if(next!=null) option('Continue to '+roles[next],()=>{end();trip.follow(next)},true);
     const offer=()=>trip.log.menu(trip.index,active,option,(line,to)=>page(0,line,to));
     if(trip.preferred) offer();
@@ -70,7 +85,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     panel.scrollTop=0;
     if(panel.open) choices.firstElementChild.focus({preventScroll:true});
   }
-  function begin(target) {
+  function begin(target,loan=null) {
     if(!target || active) return;
     get('receipt').textContent='';
     stop();
@@ -82,7 +97,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     const save={yaw:cam.yaw,pitch:cam.pitch,dist:cam.dist,focus:cam.focus,hx:porter.hx,hz:porter.hz};
     const eyeDelta=pos[1]+89*target.actor.scale-porter.y-height*.89;
     const gaze=Math.max(-.32,Math.min(.32,Math.atan2(eyeDelta,separation)));
-    active={npc,pos,at:lastTime,save,yaw,separation,gaze,turn:target.actor.angle};
+    active={npc,pos,at:lastTime,save,yaw,separation,gaze,turn:target.actor.angle,remote:!!loan,district:loan?.spec.scene};
     porter.hx=dx/separation; porter.hz=dz/separation;
     returning=null;
     nearby=[]; selected=null; tea.update(false);
@@ -90,7 +105,8 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     get('speaker').textContent=role(active)[0];
     get('speaker-seal').textContent=role(active)[1];
     document.body.classList.add('talking');
-    page(2);panel.showModal();
+    if(loan) permission(loan);else page(2);
+    panel.showModal();
     choices.firstElementChild.focus({preventScroll:true});
   }
   function end() {
@@ -98,12 +114,12 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     const {npc,at,save,turn}=active;
     delays.set(npc,(delays.get(npc)||0)+lastTime-at);
     dialogue.stop();
-    if(!met.has(npc)) {
+    if(!active.remote && !met.has(npc)) {
       met.add(npc);
       visits[scene]=[...met];
       trip.persist();
     }
-    returning={npc,turn};
+    returning=active.remote?null:{npc,turn};
     active=null;
     Object.assign(cam,{yaw:save.yaw,pitch:save.pitch,dist:save.dist,focus:save.focus,eff:undefined,snap:true});
     porter.hx=save.hx; porter.hz=save.hz;
@@ -112,7 +128,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
   }
   function frame(dt,t) {
     lastTime=t;
-    if(!active) return;
+    if(!active || active.remote) return;
     const {pos,yaw,separation}=active;
     const k=reduced?1:1-Math.exp(-dt*8);
     cam.yaw+=angle(yaw-cam.yaw)*k;
@@ -122,6 +138,7 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
     cam.focus=[blend(porter.x,pos[0],.58),blend(porter.y,pos[1],.58)+.42*height,blend(porter.z,pos[2],.58)];
   }
   function update(actors,view,show,dt) {
+    if(active?.remote) return;
     if(active||returning) {
       const state=active||returning;
       const a=actors.find(a=>a.npc===state.npc);
@@ -220,6 +237,11 @@ export function conversations(scene,cam,porter,height,reduced,blocked,stop,walk,
   get('bye').onclick=end;
   return {
     frame,update,
+    request(v) {
+      const target=v.spec.scene===scene && nearby.find(p=>p.actor.npc===v.owner);
+      if(target) {begin(target);permission(v)}
+      else begin({actor:{npc:v.owner,pos:[v.x,v.y,v.z],angle:v.angle,scale:1}},v);
+    },
     get errand(){return tea.target},
     get carrying(){return tea.carrying},
     get open(){return !!active},

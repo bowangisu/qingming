@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;600&display=swap">
-<link rel="stylesheet" href="world.css?v=river-2">
+<link rel="stylesheet" href="world.css?v=atlas-1">
 <link rel="stylesheet" href="music.css?v=brush-1">
 </head>
 <body>
@@ -50,8 +50,25 @@
 <nav id="explore" aria-label="Explore the scroll" hidden>
   <button id="story-open" aria-haspopup="dialog">Play story</button>
   <button id="journey">Journey <span id="journey-count"></span></button>
+  <button id="activities" aria-haspopup="dialog">Activities</button>
   <button id="compare">Compare</button>
 </nav>
+<dialog class="silk-panel" id="rides" aria-labelledby="rides-title">
+  <header><span class="seal" lang="zh">行</span><h2 id="rides-title">By road and river</h2><button aria-label="Close activities" id="rides-close">×</button></header>
+  <p class="lede">Choose a starting point. You can keep exploring after you reach your destination.</p>
+  <div id="routes">
+    <button data-ride="horse"><img alt="" src="assets/world/road/ride.jpg"><span><small>Charcoal Road</small><strong>Ride a horse</strong>Cross the wooden bridge.</span></button>
+    <button data-ride="boat"><img alt="" src="assets/world/bridge/ride.jpg"><span><small>Rainbow Bridge</small><strong>Row a skiff</strong>Pass beneath the arch.</span></button>
+    <button data-ride="cart"><img alt="" src="assets/world/tavern/ride.jpg"><span><small>Sun Tavern</small><strong>Push a handcart</strong>Deliver baskets to the tavern.</span></button>
+  </div>
+  <div id="fleet-head"><h3>Explore freely</h3><select id="fleet-scene" aria-label="Visit a district"></select></div>
+  <p class="ride-help">Choose a vehicle or walk to its dot on the map. Gold means ask the owner. Blue means ready to use.</p>
+  <div id="fleet-list"></div>
+</dialog>
+<p id="ride-error" role="status" hidden></p>
+<section id="ride-status" hidden>
+  <span class="seal" lang="zh"></span><div><strong></strong><small></small></div><span id="bearing" aria-hidden="true">↑</span>
+</section>
 <div id="waypoints">
   <button class="road-sign" id="back-road" hidden></button>
   <button class="road-sign" id="onward" hidden></button>
@@ -59,12 +76,24 @@
 </div>
 <div id="crossing" role="status" hidden><span></span></div>
 <p id="travel-error" role="alert" hidden>Could not reach the next district. Try again from Journey.</p>
+<dialog id="atlas" class="silk-panel" aria-labelledby="atlas-title">
+  <header><span class="seal" lang="zh">圖</span><h2 id="atlas-title">Map of the scroll</h2>
+    <button id="atlas-close" aria-label="Close map" autofocus>×</button></header>
+  <div class="atlas-legend"><span>You are at <strong id="atlas-here"></strong></span><span id="atlas-key"></span></div>
+  <canvas id="atlas-plan" role="img" aria-label="Districts, streets, bridges, rivers and your position. Choose a stop below."></canvas>
+  <div id="atlas-places" role="group" aria-label="Map destinations"></div>
+  <div class="atlas-actions"><button id="atlas-zoom"></button>
+    <small id="atlas-note">Leave your ride to start a guided walk.</small>
+    <button id="atlas-walk"></button></div>
+</dialog>
 <dialog id="journal" class="silk-panel" aria-labelledby="journal-title">
   <header><h2 id="journal-title">A porter’s journey</h2><button id="close-book" aria-label="Close journal">×</button></header>
   <div id="case" hidden></div>
   <div id="travel">
   <button id="story-card"><span class="seal">筆</span><span><strong>The brush case</strong><small></small></span><span aria-hidden="true">→</span></button>
   <p class="lede">Follow the road in either direction. Choose a stop to walk there, or steer to take over.</p>
+  <a id="city-link" href="world.html?scene=gate&amp;city">Walk the whole scroll</a>
+  <div id="scroll-route" aria-label="Your position on the scroll" role="img"><span id="scroll-position"></span></div>
   <div id="districts"></div>
   <div class="book-divider"><h3>Stories of the river</h3><span id="balance"></span></div>
   <div id="tales"></div>
@@ -78,11 +107,13 @@
     <button id="earlier" aria-label="Previous subject">‹</button>
     <select id="subject" aria-label="Subject"></select>
     <button id="later" aria-label="Next subject">›</button>
+    <button id="wipe" hidden aria-pressed="false">Slide to compare</button>
     <button id="pick">Pick in scene</button>
   </div>
   <div class="pair">
     <figure><figcaption>Original scroll</figcaption><canvas id="scan" width="960" height="768"></canvas></figure>
     <figure><figcaption>3D reconstruction</figcaption><canvas id="model" width="960" height="768"></canvas></figure>
+    <input type="range" id="split" min="0" max="100" value="50" aria-label="Original scroll visible" hidden>
   </div>
   <div class="compare-bottom">
     <label>Zoom <input id="magnify" type="range" min="1" max="2.4" value="1" step=".1"></label>
@@ -95,6 +126,11 @@
     <div class="pad" id="pad" aria-hidden="true"><span class="ring"></span><span class="knob"></span></div>
     <div class="walk-help">
     <button type="button" id="errand" hidden></button>
+    <button type="button" id="mount" hidden aria-keyshortcuts="F"><kbd>F</kbd><span></span></button>
+    <div id="drive-actions" hidden>
+      <button id="horse-run" aria-pressed="false" aria-keyshortcuts="R" title="Toggle running (R)" hidden>Run</button>
+      <button id="boost" aria-pressed="false"></button><button id="leave-ride" aria-keyshortcuts="F"></button>
+    </div>
     <div class="speakers">
       <button type="button" id="talk" aria-keyshortcuts="E" hidden><kbd>E</kbd><span id="talk-label">Talk</span></button>
       <button type="button" id="cycle-speaker" aria-keyshortcuts="Q" aria-label="Next nearby person" title="Next nearby person (Q)" hidden>›</button>
@@ -104,9 +140,12 @@
       <button type="button" id="jump" aria-keyshortcuts="Space">Jump <kbd>Space</kbd></button>
       <button type="button" id="bow" aria-keyshortcuts="B">Bow <kbd>B</kbd></button>
     </div>
+    <p id="steer-help" class="hint" hidden>W / S forward &amp; back · A / D steer · Shift faster · F leave</p>
     <p class="hint"><span class="desk"><span class="keys">↑ ↓ ← →</span> to walk anywhere · click the ground to go there · drag to go round · wheel to come closer</span><span class="touch">Drag the pad, or tap the ground, to walk · drag to go round · pinch to come closer</span></p>
     </div>
-    <canvas id="map" aria-label="Map of where you are" role="img"></canvas>
+    <button type="button" id="map-open" aria-label="Open full map" aria-keyshortcuts="M" aria-haspopup="dialog" title="Full map (M)">
+      <canvas id="map" aria-hidden="true"></canvas><span aria-hidden="true">⤢</span>
+    </button>
   </div>
   <p class="hint" id="boat-hint" hidden>Drag to orbit the boat · scroll or pinch to zoom</p>
   <div class="links"><button type="button" class="link" id="boat-view" aria-pressed="false" hidden>Boat view</button><button type="button" class="link" id="watch"><span class="long">Watch the near miss</span><span class="short">Near miss</span></button><button type="button" class="link" id="flat"><span class="long">See it as painted</span><span class="short">As painted</span></button><button type="button" class="link" id="sound" title="Ambient sounds and effects" aria-pressed="false">Sound off</button><span class="score"><button type="button" class="link" data-music data-music-label="Music" aria-pressed="false">Music off</button><span class="score-choice"><select aria-label="Background music" data-score><option value="mountains-water">Guzheng · High Mountains and Flowing Water</option><option value="scene">Clear Spring Day on the River</option></select></span></span></div>
@@ -153,9 +192,9 @@
 <script>
 {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  const version = local ? Date.now() : 'spring-5';
+  const version = local ? Date.now() : 'atlas-1';
   const imports = {};
-  for (const name of ['world', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'collision', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music', 'quality', 'morning', 'landmarks', 'studies', 'finishes', 'animals']) {
+  for (const name of ['world', 'atlas', 'city', 'fleet', 'transport', 'skiff', 'stories', 'letter', 'quest', 'journey', 'routes', 'compare', 'construction', 'street', 'grain-boat', 'figures', 'daylight', 'materials', 'skeleton', 'collision', 'porter', 'landscape', 'conversations', 'neighbors', 'dialogue', 'mandarin', 'tea', 'festival', 'music', 'quality', 'morning', 'landmarks', 'studies', 'finishes', 'animals']) {
     const path = './src/' + name + '.js';
     imports[path] = path + '?v=' + version;
   }

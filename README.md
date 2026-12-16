@@ -69,9 +69,14 @@ Append `--mobile` to start on the bridge and test the other ending.
 ## A porter’s journey
 
 Start at [the charcoal road](world.html?scene=road&meet&journey) or open **Journey** in any 3D district.
-Walk to the marked exits in either direction. Choose a destination in the journal for a guided walk,
-or steer to take over. The small map marks exits and traces the route. The seven modeled districts share
-one WebGL context. A short pan across the scroll stands in for the unmodeled distances between them.
+Walk along the street, or choose a destination in the journal for a guided walk. Steer to take over.
+The small map follows the porter and traces the route. A red pin in Journey shows your location
+on the original scroll. District names change with your position.
+
+Click the small map or press **M** to see the whole scroll. The red dot is your position.
+Use **Around me** to see nearby vehicles. Select a numbered destination and **Look closer**
+to inspect a different place. On foot you can start a guided walk from the map.
+Press **M** or **Esc** to resume.
 
 Choose **Find Drover** for *Two halves of a tally* or **Find Boatman** for *Who saved the boat?*
 Press **E** or tap the speech bubble on arrival. The delivery route and the version of the bridge story
@@ -82,6 +87,59 @@ changes and reloads. These are fictional stories inspired by the painting.
 comparison from a numbered note. The original side uses full-resolution scroll tiles and source annotations.
 The other side is a camera view of the actual scene. Invented passersby have no individual source portrait.
 The original and reconstructed views can differ in perspective and pose.
+
+### One continuous scroll
+
+[Walk from the gate to Rainbow Bridge](world.html?scene=gate&walk=bridge) or
+[walk the full route](world.html?scene=road&walk=end). All seven starting links share the same
+roads, water, player, collision map and vehicles. The city gate is a physical passage through the
+wall. Walking through it keeps you in the same world. The older `&city` links also open this map.
+Add `&district` to load an individual scene for comparison.
+
+The browser loads geometry up front, then keeps up to four full-resolution strips of the scroll
+over a lower-resolution panorama. Sun and sky shadow maps follow the player.
+The small country stream and the main river have distinct shorelines. The guided route uses
+the bridge deck, follows the bends of the road and can detour around people and carts.
+
+[Compare at the gate](world.html?scene=gate&compare=city-gate) shows the current location
+and twelve views along the route. **Slide to compare** overlays the painting on the reconstruction
+using the same crop and projection. The original tracings share one coordinate system. Placement
+of the streets, shopfronts, boats, trees and passersby in the gaps is inferred, as are building
+depths and obscured walls.
+
+Run `node tools/check_scroll.mjs http://127.0.0.1:8000` with Playwright and a local server.
+It walks the full route both ways, checking player displacement, ground contact, the bridge crossing,
+district order and scene requests. `tools/check_city.mjs` checks walking, riding, carts and
+comparisons. Add `--mobile` to that test for the portrait touch layout.
+
+## By road and river
+
+Open **Activities** in a 3D district to [ride across the plank bridge](world.html?scene=road&activity=horse),
+[row under Rainbow Bridge](world.html?scene=bridge&activity=boat), or
+[deliver baskets by handcart](world.html?scene=tavern&activity=cart). Selecting an activity
+resets that trip to its starting point.
+
+For free exploration, open [Activities at Rainbow Bridge](world.html?scene=bridge&meet&fleet)
+and choose a district under **Explore freely**. The list includes distant moorings and vehicles
+outside the walking area. On foot, press **F** by a blue dot to take control or by a gold
+dot to ask the owner. You can also press **E** to talk to the owner and choose **May I borrow…**.
+Accept the loan or decline it. Owners collect their vehicles when you get off.
+New replies use the device's English or Mandarin voice when available.
+
+The freighter in the bridge rescue and the passenger boat under tow stay with their crews.
+Vehicles start in nearby clear space when their painted positions overlap a bank or building.
+Unattended vehicles stay where you leave them until you reload.
+
+Use **W/S** to move forward or reverse, **A/D** to steer and **Shift** to go faster.
+If you meet a pedestrian head-on, steer around them or back up. Glancing contact lets
+the horse slide past, and it can pivot away from a post or wall.
+On horseback, tap **Run** or press **R** to switch between a trot and a run.
+Hold **Shift** for a temporary gallop or tap **Gallop** to keep that pace.
+In the skiff, **W** moves toward the stern, the direction the rower faces.
+Arrow keys, the touch pad and tapping a destination also work. Press **F** to get off or use
+the on-screen button. In open water, **Return to dock** resets the rowing trip. **Return to start**
+returns you to your previous position and the free exploration boat to its mooring.
+The three delivery trips have fixed destinations. The browser remembers completed trips.
 
 ## Run it
 

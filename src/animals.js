@@ -269,7 +269,7 @@ export function animal(m,type,rider=false) {
     }
     if(rider) {
       oval(0,95,0,17,4.5,16,hide);
-      person(m,1,'rider',0,55,0);
+      if(rider!=='saddled') person(m,1,'rider',0,55,0);
     }
   }
   if(camel||ox) {

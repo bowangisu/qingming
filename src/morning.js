@@ -61,15 +61,25 @@ export function riverMarket(studies,world,bank) {
   return items;
 }
 
-export function drawMarket(G,items,visible,eye,mirrored,t,light) {
+export function drawMarket(G,items,visible,eye,mirrored,t,light,target) {
   for(const item of items) {
-    if(!visible(item) || (mirrored && light && !item.bob)) continue;
+    if(item.underway || !visible(item) || (mirrored && light && !item.bob)) continue;
     const {mesh,model,mode,center,bob,radius}=item;
     const d2=(center[0]-eye[0])**2+(center[2]-eye[2])**2;
     // A close orbit can move inside a weeping canopy. Dissolve those
     // branches before the nearest leaves fill the view.
-    const alpha=item.key==='willow' && !mirrored ?
+    let alpha=item.key==='willow' && !mirrored ?
       Math.max(0,Math.min(1,(Math.sqrt(d2)-radius*.48)/(radius*.24))) : 1;
+    if(target && !mirrored && item.key==='willow' && d2<1900**2) {
+      const x=target[0]-eye[0],z=target[2]-eye[2];
+      const u=center[0]-eye[0],v=center[2]-eye[2];
+      const t=(u*x+v*z)/(x*x+z*z||1);
+      if(t>0 && t<1) {
+        const gap=Math.hypot(u-t*x,v-t*z)/radius;
+        const fade=Math.min(1,t*6,(1-t)*6);
+        alpha*=1-fade*Math.max(0,Math.min(1,(.71-gap)*3.4));
+      }
+    }
     if(!alpha) continue;
     if(d2>(mirrored ? 2150 : 4300)**2) continue;
     if(bob) model[13]=1.3*Math.sin(t*1.28+bob);
@@ -240,6 +250,12 @@ export function districtMarket(id,studies,world,bank) {
     willow:460,parasol:182,riverside:630,'shop-4':353,barge:356,
     rampart:370,teatable:100,sacks:122,pier:356,pennant:319,lanterns:178,hampers:78};
   function place(key,x,z,angle,scale,y=bank) {
+    if(world.city && key==='lanterns' && y>bank+350) y=bank+(y-bank)*1.29;
+    if(world.city && id==='gate' && z<0 && (key==='rampart'||key==='pennant')) return;
+    // A single skyline behind the traced shops in the two overlaps.
+    if(world.city && ((id==='gate' && ((key==='shop-4' && x<6000) || x===5491)) ||
+       (id==='end' && key==='riverside' && (x===3105 || x===2384)) ||
+       (id==='tavern' && key==='shop-4' && (x===5805 || x===5274)))) return;
     const mesh=studies.get('prop/'+key);
     if(!mesh) return;
     const model=transform(x,y,z,angle,scale);
@@ -256,5 +272,47 @@ export function districtMarket(id,studies,world,bank) {
   }
   const trees=points=>points.forEach(([x,z,h],i)=>place('willow',x,z,(i*2.4)%tau,h,bank-3));
   layout(place,trees,bank);
+  if(world.city) approaches(id,place,trees);
   return items;
+}
+
+
+// Inferred placements between detailed tracings. The southern shop fronts
+// turn towards the street, the northern landing keeps a clear towpath.
+function approaches(id,place,trees) {
+  if(id==='gate') {
+    for(const [x,z,a,k] of [[9410,430,-.18,1.1],[10200,1040,-.09,.88],[11000,884,.23,.93],
+        [11810,1070,.11,1.13],[12825,-619,3.02,.94],[14336,-714,3.07,.89],[15857,-775,3.22,1.16]])
+      place('riverside',x,z,a,k);
+    for(const [x,z,a,k] of [[9620,-534,3.32,1.04],[10170,-420,3.24,.9],[10612,-310,3.31,1.16],
+        [11318,-197,3.2,.86],[11860,-230,3.14,1.12],[12342,721,-.32,.9],[13117,517,-.26,1.19],
+        [13556,485,-.11,.93],[14772,284,.04,.79],[15221,231,-.06,1.03],[16070,203,.05,.84]])
+      place('shop-4',x,z,a,k);
+    for(const [x,z,a] of [[9860,250,-.18],[10898,491,.1],[12117,-67,3.07],[13786,244,.16],[14983,-399,3.02],[15564,116,.1]]) {
+      place('parasol',x,z,a,1.11);place('teatable',x+37,z-32,a,.93);place('hampers',x-122,z-33,a,.84);
+    }
+    trees([[9125,-486,1.08],[10046,560,1.19],[10491,416,.9],[10916,-253,.84],[11470,697,1.15],
+      [12210,726,.92],[12600,519,1.18],[13396,-239,.97],[14036,296,1.19],[14127,334,.76],
+      [14566,254,.93],[15351,-491,1.18],[15760,268,1.25],[16327,310,.92]]);
+  } else if(id==='grain') {
+    for(const [x,z,a,k] of [[21400,2496,.02,1.12],[22230,2510,.05,.87],[22900,2440,-.35,1.1],
+        [23740,1970,-.38,.79],[24512,1510,-.29,.91],[25457,1604,.17,1.08]]) place('riverside',x,z,a,k);
+    for(const [x,z,a] of [[22562,2260,-.27],[23782,1600,-.55],[24950,1283,-.12],[25490,1192,.23]]) {
+      place('shop-4',x,z,a,.87);place('hampers',x+46,z-143,a,.87);
+    }
+    for(const [x,z,a] of [[21488,1833,.14],[22204,1817,-.04],[24407,666,-.28],[25204,590,.17]]) {
+      place('sacks',x,z,a,.86);place('hampers',x+122,z-21,a,.91);
+    }
+    for(const [x,z,a,k] of [[21450,1220,.06,.95],[22680,1270,-.29,.87],[23982,268,-.34,.79],[25196,18,-.12,.94]])
+      place('barge',x,z,a,k,0);
+    trees([[20963,1793,.8],[21633,2256,.91],[22061,2287,1.15],[23111,1603,.88],[23458,1811,1.22],
+      [24067,911,.93],[24675,688,1.19],[25082,1534,.98],[25648,583,1.17],[25800,657,.81]]);
+  } else if(id==='willow') {
+    for(const [x,z,a,k] of [[31600,1425,.28,.87],[32004,1559,-.25,1.04],[32948,1620,.24,.89],
+        [33628,1515,-.28,1.14],[34407,1326,.08,1.01],[33968,-255,-.05,.81]]) {
+      place('cottage',x,z,a,k);place('wattle',x-74,z-242,a,.93);
+    }
+    trees([[31431,974,1.12],[31967,431,.96],[32517,642,1.26],[32601,540,.75],[32472,1331,.93],
+      [33050,667,1.13],[33408,1214,1.05],[33598,651,.76],[34093,693,.93],[34606,1057,1.12],[34738,592,.8]]);
+  }
 }

@@ -614,18 +614,20 @@ export function person(m,variant,role='',x=0,y=0,z=0) {
     }
     return;
   }
-  const hero=role==='hero'||role==='courier',carrying=hero||role==='porter',riding=role==='rider',seated=riding||role==='seated';
-  const pushing=role==='carter';
+  const carrying=['hero','courier','porter'].includes(role),riding=role==='rider'||role==='mounted';
+  const seated=riding||role==='seated'||role==='oarsman';
+  const hero=['hero','courier','mounted','oarsman','driver','traveller'].includes(role);
+  const pushing=role==='carter'||role==='driver';
   const lean=pushing ? .33:carrying ? .19:variant%2 ? .042:.08;
   const at=(u,v,w)=>[x+u+lean*Math.max(0,v-53),y+v,z+w];
   const skin=complexions[variant%7], robe=hero?0x345865:carrying?0x746951:cloth[variant%7];
   const detail=!m.distant && !m.medium;
-  if(m.distant && !carrying) return distantPerson(m,variant,role,at,skin,robe);
+  if(m.distant && !carrying && !hero) return distantPerson(m,variant,role,at,skin,robe);
   legs(m,at,robe,seated,riding,carrying);
   tunic(m,at,robe,seated?39:carrying?37:variant%3===0?18:31,carrying?7:variant,detail);
   m.finish=2;
   form(m,at,[[77,4.53,4.57,0,0,.56],[81,3.71,3.68,0,0,.8],[85,3.83,3.84,1.15,0,.68],[88,4.18,3.85,1.75]],skin);
-  const style=carrying?'wrap':variant%4===1?'straw':variant%3===2?'cap':'bun';
+  const style=carrying||hero?'wrap':variant%4===1?'straw':variant%3===2?'cap':'bun';
   m.moving(6);
   head(m,(u,v,w)=>at(1.9+u,82.6+v,w),variant,style,detail,hero);
   if(hero) travelClothes(m,at);
@@ -644,7 +646,7 @@ export function person(m,variant,role='',x=0,y=0,z=0) {
     const elbow=carrying?at(6+s*5,60,19.24*s):at(seated?8:2,56,14*s);
     const folded=variant===4||variant===6;
     const grip=carrying?at(-3+5.15*s,78.06,22.4*s):seated?at(21,52,9*s):folded?at(14,58+s*1.9,s*2):at(8,41,14*s);
-    m.moving(carrying?7:seated||folded?0:s*2);
+    m.moving(role==='oarsman'?14*s:carrying?7:seated||folded?0:s*2);
     const sleeve=hero?0xb88b57:carrying?0x85836e:variant===2?0xbb956e:variant===4?0xbeb498:robe;
     arm(m,shoulder,elbow,grip,carrying?[.23,0,1]:[0,0,1],sleeve,skin,detail,carrying?7:variant);
     m.moving(0);
